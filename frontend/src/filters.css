@@ -1,0 +1,104 @@
+.filter-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100%);
+  height: 100dvh;
+  max-width: 100%;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #dbe2e9;
+  background: #fff;
+  color: #192a41;
+}
+.filter-drawer::backdrop { background: rgb(16 31 48 / 36%); }
+.filter-form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.filter-heading, .filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+}
+.filter-heading { border-bottom: 1px solid #dbe2e9; }
+.filter-heading h2 { font-size: 22px; font-weight: 800; }
+.filter-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #56677b;
+}
+.filter-scroll { padding: 22px 24px 26px; overflow-y: auto; overscroll-behavior: contain; }
+.filter-group { min-width: 0; margin: 0 0 24px; padding: 0; border: 0; }
+.filter-group:last-child { margin-bottom: 0; }
+.filter-group legend { padding: 0; margin-bottom: 12px; font-size: 16px; font-weight: 800; }
+.filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.filter-wide { grid-column: 1 / -1; }
+.filter-group label { min-width: 0; color: #40536a; font-size: 13px; font-weight: 700; }
+.filter-fields label:not(.filter-check) { display: grid; align-content: end; gap: 6px; text-wrap: balance; }
+.filter-fields input:not([type="checkbox"]), .filter-fields select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 8px 10px;
+  border: 1px solid #cad5df;
+  border-radius: 8px;
+  background: #fff;
+  color: #192a41;
+  font-size: 14px;
+  font-weight: 500;
+}
+.filter-fields input::placeholder { color: #788594; }
+.filter-check { display: flex; align-items: center; gap: 9px; min-height: 42px; }
+.filter-check input { width: 17px; height: 17px; flex: none; margin: 0; accent-color: #117357; }
+.filter-check small { display: block; color: #56677b; font-size: 12px; font-weight: 500; }
+.filter-group .filter-note { color: #56677b; margin: 8px 0 0; font-size: 12px; line-height: 1.55; }
+.filter-fields .filter-note { margin: -6px 0 0; }
+.filter-search { border-top: 1px solid #dbe2e9; padding-top: 14px; }
+.filter-search legend { float: left; width: 100%; }
+.filter-depth { display: grid; gap: 6px; clear: both; }
+.filter-depth span { display: flex; justify-content: space-between; }
+.filter-depth input { width: 100%; margin: 0; accent-color: #117357; }
+.filter-search .filter-check { margin-top: 8px; }
+.filter-footer { border-top: 1px solid #dbe2e9; background: #fff; }
+.filter-footer button { border-radius: 8px; min-height: 44px; padding: 10px 14px; font-size: 14px; font-weight: 700; }
+.filter-reset { border: 1px solid #cad5df; background: #fff; color: #40536a; }
+.filter-apply { border: 1px solid #117357; background: #117357; color: #fff; }
+.filter-drawer :is(button, input, select):focus-visible { outline: 2px solid #117357; outline-offset: 2px; }
+@media (hover: hover) {
+  .filter-close:hover, .filter-reset:hover { background: #f3f6f8; }
+  .filter-apply:hover { background: #0e614a; }
+}
+@media (max-width: 720px) {
+  .filter-drawer {
+    inset: auto 0 0;
+    width: 100%;
+    height: min(92dvh, 840px);
+    border: 0;
+    border-top: 1px solid #dbe2e9;
+    border-radius: 18px 18px 0 0;
+  }
+  .filter-heading, .filter-footer { padding: 10px 16px; }
+  .filter-footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .filter-scroll { padding: 16px; }
+  .filter-fields input:not([type="checkbox"]), .filter-fields select { font-size: 16px; }
+}
+@media (max-width: 430px) {
+  .filter-advanced { grid-template-columns: 1fr; }
+  .filter-group { margin-bottom: 20px; }
+  .filter-fields label:not(.filter-check) { font-size: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .filter-drawer[open] { animation: filter-slide-side .18s ease-out; }
+  @keyframes filter-slide-side { from { transform: translateX(100%); } }
+}
+@media (max-width: 720px) and (prefers-reduced-motion: no-preference) {
+  .filter-drawer[open] { animation-name: filter-slide-up; }
+  @keyframes filter-slide-up { from { transform: translateY(50%); } }
+}

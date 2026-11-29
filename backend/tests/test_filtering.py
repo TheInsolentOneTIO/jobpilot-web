@@ -10,7 +10,8 @@ from app.main import app, city_matches, cors_origins, fetch_trudvsem, filter_vac
 from fastapi.testclient import TestClient
 
 
-def vacancy(*, vacancy_id="1", title="Python developer", region="Москва", salary_min=180000, salary_max=250000, duty="Удалённая работа"):
+def vacancy(*, vacancy_id="1", title="Python developer", region="Москва", salary_min=180000, salary_max=250000,
+            duty="Удалённая работа", schedule="Дистанционная работа"):
     return {
         "id": vacancy_id,
         "job-name": title,
@@ -20,7 +21,7 @@ def vacancy(*, vacancy_id="1", title="Python developer", region="Москва", 
         "salary_max": salary_max,
         "duty": duty,
         "requirements": "",
-        "schedule": "Полный рабочий день",
+        "schedule": schedule,
     }
 
 
@@ -196,7 +197,7 @@ class ProfileFilteringTests(unittest.TestCase):
         self.assertTrue(all(page["matched_total"] == 1 and page["source_total"] == 2 for page in pages))
 
     def test_unknown_format_is_not_a_match(self):
-        self.assertFalse(matches_profile(vacancy(duty="Полный рабочий день"), "Python-разработчик", "Москва", 180000, "Удалённо"))
+        self.assertFalse(matches_profile(vacancy(duty="Удалённая работа", schedule="Полный рабочий день"), "Python-разработчик", "Москва", 180000, "Удалённо"))
 
     def test_any_format_accepts_known_and_unknown_format(self):
         self.assertTrue(matches_profile(vacancy(duty="Полный рабочий день"), "Python-разработчик", "Москва", 180000, "Любой"))

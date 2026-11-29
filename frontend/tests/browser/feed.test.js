@@ -49,7 +49,7 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
       requests++
       return route.fulfill({json: {items: [first, similar, extraCard, second, third], source_total: 5, matched_total: 5}})
     })
-    await page.goto(origin, {waitUntil: 'domcontentloaded'})
+    await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
     const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
     const skip = page.getByRole('button', {name: 'Пропустить', exact: true})
     const like = page.getByRole('button', {name: 'В понравившиеся', exact: true})
@@ -122,7 +122,7 @@ test('loads missing details once on demand and keeps the original accessible on 
         education: '   ', experience_years: null}}})
       : r.fulfill({status: 504, json: {detail: 'Timeout'}})
   })
-  await page.goto(origin, {waitUntil: 'domcontentloaded'})
+  await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
   await toggle.waitFor()
   assert.equal(calls, 0)
@@ -159,7 +159,7 @@ test('renders the Abakan teacher list fields immediately and omits absent fields
   let detailCalls = 0
   await page.route('**/api/vacancies/*/*', route => { detailCalls++; return route.fulfill({status: 504}) })
   await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [job], source_total: 1}}))
-  await page.goto(origin, {waitUntil: 'domcontentloaded'})
+  await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   await page.getByRole('button', {name: 'Подробнее о вакансии'}).click()
   const panel = page.getByRole('region', {name: 'Подробности вакансии'})
   const sections = await panel.locator('dl > div').evaluateAll(rows => Object.fromEntries(
@@ -175,7 +175,7 @@ test('a stalled detail request with no list fields leaves the original link and 
   const brief = {id: 'trudvsem-3', title: 'Вакансия', url: 'https://trudvsem.ru/vacancy/card/123/3'}
   await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [brief], source_total: 1}}))
   await page.route('**/api/vacancies/123/3', () => {}) // Leave the request pending until the browser deadline.
-  await page.goto(origin, {waitUntil: 'domcontentloaded'})
+  await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
   await toggle.waitFor()
   await page.clock.install()
@@ -206,7 +206,7 @@ test('a stalled second page preserves the next card and resumes only on manual r
     return route.fulfill({json: {items: [first, third], source_total: 2}})
   })
   const pending = page.waitForRequest(req => new URL(req.url()).searchParams.get('page') === '1')
-  await page.goto(origin, {waitUntil: 'domcontentloaded'})
+  await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   await pending
   const skip = page.getByRole('button', {name: 'Пропустить', exact: true})
   await skip.click()
@@ -220,4 +220,145 @@ test('a stalled second page preserves the next card and resumes only on manual r
   await skip.click()
   await page.getByRole('heading', {name: third.title}).waitFor()
   assert.deepEqual(pages, [0, 1, 1])
+})
+
+for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
+  test(`home, navigation and filter drawer at ${width}px`, async t => {
+    const page = await browser.newPage({viewport: {width, height}, hasTouch: width < 720, reducedMotion: 'reduce'})
+    t.after(() => page.close())
+    const calls = []
+    await page.route('**/api/vacancies?**', route => {
+      calls.push(new URL(route.request().url()).searchParams)
+      return route.fulfill({json: {items: [], source_total: 1, matched_total: 0}})
+    })
+    await page.goto(origin, {waitUntil: 'domcontentloaded'})
+    await page.getByRole('heading', {name: 'Обновления'}).waitFor()
+    await page.getByRole('heading', {name: 'Планы развития'}).waitFor()
+    assert.equal(calls.length, 0)
+    const nav = page.locator(width < 720 ? '.mobile' : 'aside')
+    assert.deepEqual(await nav.getByRole('button').allTextContents(),
+      ['Главная', 'Лента', width < 720 ? 'Избранное' : 'Понравившиеся', 'История', 'Уведомления', 'Профиль'])
+    await page.getByRole('button', {name: 'Перейти к ленте'}).click()
+    await page.getByText('Нет вакансий по вашим фильтрам').waitFor()
+    const filterButton = page.getByRole('button', {name: /^Фильтры/})
+    await filterButton.click()
+    const dialog = page.getByRole('dialog', {name: 'Фильтры'})
+    await dialog.waitFor()
+    const box = await dialog.boundingBox()
+    const apply = await dialog.getByRole('button', {name: 'Применить'}).boundingBox()
+    assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1)
+    assert.ok(apply.y + apply.height <= height + 1)
+    if (width === 1440) assert.ok(box.x >= width / 2)
+    else assert.ok(box.width >= width * .95)
+    await dialog.getByLabel('Город', {exact: true}).fill('Москва')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state: 'hidden'})
+    assert.ok(await filterButton.evaluate(el => el === document.activeElement))
+    await filterButton.click()
+    assert.equal(await dialog.getByLabel('Город', {exact: true}).inputValue(), '')
+    await dialog.getByRole('button', {name: 'Закрыть фильтры'}).click()
+    assert.equal(calls.length, 1)
+    for (const [tab, heading] of [['История', 'История'], ['Понравившиеся', 'Понравившиеся'],
+      ['Профиль', 'Личный профиль'], ['Уведомления', 'Уведомления'], ['Главная', 'Обновления']]) {
+      await nav.getByRole('button', {name: tab, exact: true}).click()
+      await page.getByRole('heading', {name: heading, exact: true}).waitFor()
+      assert.equal(await nav.getByRole('button', {name: tab}).getAttribute('aria-current'), 'page')
+    }
+    assert.equal(calls.length, 1)
+  })
+}
+
+test('old searches, personal profile and decisions stay independent across reloads and reset', async t => {
+  const page = await browser.newPage({viewport: {width: 390, height: 844}, reducedMotion: 'reduce'})
+  t.after(() => page.close())
+  const queries = []
+  await page.route('**/api/vacancies?**', route => {
+    queries.push(Object.fromEntries(new URL(route.request().url()).searchParams))
+    return route.fulfill({json: {items: [first, second], source_total: 2}})
+  })
+  await page.goto(origin, {waitUntil: 'domcontentloaded'})
+  const legacy = {profession: 'инженер', skills: 'SQL', city: 'Москва', salary: 'от 90 000 ₽',
+    format: 'Любой', searchDepth: 300, advanced: {travel: 'Редко'}}
+  await page.evaluate(saved => localStorage.setItem('jobpilot.profile', JSON.stringify(saved)), legacy)
+  await page.reload({waitUntil: 'domcontentloaded'})
+  await page.getByRole('button', {name: 'Профиль', exact: true}).click()
+  for (const field of ['Имя или псевдоним', 'Образование', 'Специальность', 'Опыт работы', 'Навыки', 'О себе']) {
+    await page.getByLabel(field, {exact: true}).fill('Личные сведения')
+  }
+  await page.getByLabel('Возраст').fill('22')
+  await page.getByRole('button', {name: 'Сохранить изменения'}).click()
+  await page.getByText('Профиль сохранён').waitFor()
+  await page.reload({waitUntil: 'domcontentloaded'})
+  assert.equal(await page.getByLabel('Навыки').inputValue(), 'Личные сведения')
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('jobpilot.profile'))), legacy)
+  assert.equal(queries.length, 0)
+  await page.getByRole('button', {name: 'Лента', exact: true}).click()
+  await page.getByRole('heading', {name: first.title}).waitFor()
+  const originalQuery = {profession: 'инженер', skills: 'SQL', city: 'Москва', salary_min: '90000', work_format: 'any',
+    page: '0', per_page: '50', source_limit: '50'}
+  assert.deepEqual(queries[0], originalQuery)
+  await page.getByRole('button', {name: 'В понравившиеся', exact: true}).click()
+  await page.getByRole('heading', {name: second.title}).waitFor()
+  const filterButton = page.getByRole('button', {name: /^Фильтры/})
+  await filterButton.click()
+  const dialog = page.getByRole('dialog')
+  assert.equal(await dialog.getByRole('slider', {name: 'Глубина поиска'}).inputValue(), '300')
+  await dialog.getByLabel('Включить вакансии из области').check()
+  await dialog.getByLabel('Формат работы').selectOption('Удалённо')
+  await dialog.getByLabel('Опыт работы').selectOption('1_3')
+  await dialog.getByLabel('Образование').selectOption('higher')
+  await dialog.getByLabel('Тип занятости').selectOption('full')
+  await dialog.getByLabel('График работы').selectOption('shift')
+  await dialog.getByRole('button', {name: 'Применить'}).click()
+  await page.waitForFunction(() => document.querySelector('.feed-refresh:enabled') && !document.querySelector('dialog'))
+  const applied = {...originalQuery, work_format: 'Удалённо', include_region: 'true',
+    experience: '1_3', education: 'higher', employment: 'full', schedule: 'shift'}
+  assert.deepEqual(queries.at(-1), applied)
+  assert.equal(await filterButton.locator('b').innerText(), '9')
+  await page.reload({waitUntil: 'domcontentloaded'})
+  await page.getByRole('heading', {name: second.title}).waitFor()
+  assert.deepEqual(queries.at(-1), applied)
+  await filterButton.click()
+  await dialog.getByLabel('Город', {exact: true}).fill('Абакан')
+  assert.equal(await dialog.getByRole('checkbox', {name: /из области/}).count(), 0)
+  await dialog.getByRole('button', {name: 'Применить'}).click()
+  await page.waitForFunction(() => document.querySelector('.feed-refresh:enabled') && !document.querySelector('dialog'))
+  assert.equal(queries.at(-1).city, 'Абакан')
+  assert.equal(queries.at(-1).include_region, undefined)
+  await filterButton.click()
+  await dialog.getByRole('button', {name: 'Сбросить фильтры'}).click()
+  await page.waitForFunction(() => document.querySelector('.feed-refresh:enabled') && !document.querySelector('dialog'))
+  assert.deepEqual(queries.at(-1), {profession: '', skills: '', city: '', work_format: 'any',
+    page: '0', per_page: '50', source_limit: '50'})
+  assert.deepEqual(await page.evaluate(() => [
+    JSON.parse(localStorage.getItem('jobpilot.profile')).advanced.travel,
+    JSON.parse(localStorage.getItem('jobpilot.personal-profile')).age,
+    JSON.parse(localStorage.getItem('jobpilot.liked')).length,
+    JSON.parse(localStorage.getItem('jobpilot.history')).length,
+  ]), ['Редко', '22', 1, 1])
+})
+
+test('applying a city while another page is pending starts a new search at page zero', async t => {
+  const page = await browser.newPage({reducedMotion: 'reduce'})
+  t.after(() => page.close())
+  const requests = []
+  let stalled
+  await page.route('**/api/vacancies?**', route => {
+    const query = new URL(route.request().url()).searchParams
+    requests.push([query.get('city'), query.get('page')])
+    if (query.get('city')) return route.fulfill({json: {items: [third], source_total: 1}})
+    if (query.get('page') === '1') { stalled = route; return }
+    return route.fulfill({json: {items: [first], source_total: 50}})
+  })
+  const pending = page.waitForRequest(req => new URL(req.url()).searchParams.get('page') === '1')
+  await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
+  await pending
+  await page.getByRole('button', {name: /^Фильтры/}).click()
+  await page.getByLabel('Город', {exact: true}).fill('Абакан')
+  await page.getByRole('button', {name: 'Применить'}).click()
+  await page.getByRole('heading', {name: third.title}).waitFor()
+  await stalled.fulfill({json: {items: [second], source_total: 1}})
+  assert.deepEqual(requests, [['', '0'], ['', '1'], ['Абакан', '0']])
+  await page.getByRole('button', {name: 'Пропустить', exact: true}).click()
+  await page.getByText('Все найденные вакансии просмотрены').waitFor()
 })

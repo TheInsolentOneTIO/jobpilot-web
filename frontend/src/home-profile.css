@@ -1,0 +1,149 @@
+.jp-home,
+.jp-personal {
+  color: #192a41;
+  line-height: 1.55;
+}
+
+.jp-home { display: grid; gap: clamp(22px, 3vw, 34px); }
+.jp-home h1,
+.jp-personal h1 {
+  font: 800 clamp(25px, 3.1vw, 37px)/1.17 Manrope, Arial, sans-serif;
+  letter-spacing: -.04em;
+}
+.jp-home h2 { font-size: 20px; line-height: 1.25; }
+.home-lead {
+  padding: clamp(22px, 3.5vw, 38px);
+  border-radius: 16px;
+  background: #1d3043;
+  color: #fff;
+}
+.home-lead p {
+  max-width: 58ch;
+  margin: 12px 0 22px;
+  color: #d7e2eb;
+  font-size: clamp(15px, 1.4vw, 17px);
+}
+.home-lead button,
+.personal-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 17px;
+  border: none;
+  border-radius: 8px;
+  font-weight: 750;
+  font-size: 15px;
+}
+.home-lead button { background: #a4ead4; color: #153a32; }
+.home-lead button:hover { background: #bcf5e4; }
+.home-lead button svg { width: 17px; height: 17px; }
+.home-guide dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(15px, 3vw, 34px);
+  margin: 18px 0 0;
+}
+.home-guide dt { margin-bottom: 5px; font-size: 15px; font-weight: 750; }
+.home-guide dd,
+.home-notes ul {
+  color: #506176;
+  font-size: 14px;
+}
+.home-guide dd { margin: 0; }
+.home-notes, .update-journal {
+  padding-top: 22px;
+  border-top: 1px solid #dbe2e9;
+}
+.update-journal { min-width: 0; animation: none; }
+.update-intro { margin: 6px 0 16px; font-size: 14px; color: #506176; }
+.update-browser {
+  display: grid;
+  grid-template-columns: minmax(165px, 32%) minmax(0, 1fr);
+  border: 1px solid #dbe2e9;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.update-list {
+  margin: 0; padding: 6px; max-height: 22rem; overflow-y: auto;
+  list-style: none; border-right: 1px solid #dbe2e9; background: #f7f9fb;
+}
+.update-list button {
+  display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 9px 11px;
+  text-align: left; border: none; border-radius: 6px; background: transparent;
+  color: #384c60; font-size: 14px; line-height: 1.35; font-weight: 650;
+}
+.update-list time, .update-meta { color: #596b7e; font-size: 12px; font-weight: 500; }
+.update-list button:hover { background: #eaf0f4; }
+.update-list button[aria-pressed="true"] { background: #deefe9; color: #105741; }
+.update-select { display: none; }
+.update-entry { min-width: 0; padding: clamp(16px, 2.5vw, 28px); overflow-wrap: anywhere; }
+.update-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.update-meta code { color: #556575; }
+.update-entry h3 { margin: 6px 0 14px; font-size: 19px; line-height: 1.35; }
+.update-entry :is(h4, h5, h6) { margin: 15px 0 4px; font-size: 15px; }
+.update-entry :is(p, ul, ol) { margin: 8px 0; color: #405367; font-size: 14px; }
+.update-entry :is(ul, ol) { padding-inline-start: 21px; }
+.update-entry li + li { margin-top: 5px; }
+.update-entry > :last-child { margin-bottom: 0; }
+.home-notes ul { margin: 12px 0 0; padding-inline-start: 18px; }
+.home-notes li + li { margin-top: 6px; }
+.personal-intro { max-width: 60ch; margin: 10px 0 22px; color: #506176; font-size: 15px; }
+.personal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid #dbe2e9;
+  border-radius: 14px;
+  background: white;
+}
+.personal-form label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: #384c60;
+  font-size: 14px;
+  font-weight: 700;
+}
+.personal-form :is(input, textarea) {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #cdd7e1;
+  border-radius: 8px;
+  color: #192a41;
+  background: #fff;
+  font: 500 16px/1.45 Manrope, Arial, sans-serif;
+}
+.personal-form textarea { resize: vertical; }
+.personal-wide, .personal-actions { grid-column: 1 / -1; }
+.personal-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.personal-actions button { background: #117357; color: #fff; }
+.personal-actions button:hover { background: #0d6049; }
+.personal-actions span { font-size: 14px; }
+.jp-personal .clear-history { min-height: 44px; }
+.jp-home button:focus-visible,
+.jp-personal :is(input, textarea, button):focus-visible { outline: 3px solid #1d9b7b; outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .home-guide dl { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 720px) {
+  .update-browser { grid-template-columns: minmax(0, 1fr); }
+  .update-list { display: none; }
+  .update-select {
+    display: block; width: calc(100% - 32px); min-height: 44px; margin: 16px 16px 0; padding: 8px;
+    color: #233950; background: #f7f9fb; border: 1px solid #cbd7df; border-radius: 7px;
+    font: inherit; font-size: 16px; text-overflow: ellipsis;
+  }
+  .update-select:focus-visible { outline: 2px solid #117357; outline-offset: 2px; }
+  .personal-form { grid-template-columns: 1fr; gap: 14px; }
+  .personal-actions button { width: 100%; }
+  .personal-actions span:empty { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jp-home, .jp-personal { animation: none; }
+}

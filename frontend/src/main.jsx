@@ -1,22 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { claimDecision, collapseConsecutive, isViewed, migrateViewed, swipeDecision, uniqueUnseen } from './vacancyIdentity'
 import { createSearchProgress, searchPages } from './searchPages'
 import { logFeedDecision } from './feedDiagnostic'
 import VacancyDetails from './VacancyDetails'
+import Home from './Home'
+import PersonalProfile from './PersonalProfile'
+import FilterDrawer from './FilterDrawer'
+import { activeFilterCount, filterParams, readFilters, saveFilters } from './filters'
 import './styles.css'
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
-const PROFILE_KEY = 'jobpilot.profile'
 const LIKED_KEY = 'jobpilot.liked'
 const SEEN_KEY = 'jobpilot.seen'
 const HISTORY_KEY = 'jobpilot.history'
-const advancedDefaults = { physical: 'Неважно', risk: 'Неважно', stress: 'Неважно', travel: 'Неважно', schedule: 'Неважно', nights: 'Неважно', communication: 'Неважно', employment: 'Неважно', education: 'Неважно', experience: 'Неважно' }
-const initialProfile = { profession: '', skills: '', salary: '', city: '', format: 'any', apiEnabled: true, searchDepth: 100, advanced: advancedDefaults }
+const nav = [
+  ['home', 'Главная', 'home'], ['feed', 'Лента', 'feed'], ['liked', 'Понравившиеся', 'heart'],
+  ['history', 'История', 'history'], ['notifications', 'Уведомления', 'bell'],
+]
+const mobileNav = [...nav, ['profile', 'Профиль', 'user']]
+
+function currentTab() {
+  const hash = window.location.hash.slice(1)
+  return mobileNav.some(([id]) => id === hash) ? hash : 'home'
+}
 
 function stored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
-function Icon({ name }) { const d = { feed: 'M4 6h16M4 12h16M4 18h11', heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z', send: 'm22 2-7 20-4-9-9-4Z', user: 'M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', x: 'M18 6 6 18M6 6l12 12', refresh: 'M20 4v7h-7M4 13a8 8 0 1 0 2-5', history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4' }; return <svg viewBox="0 0 24 24"><path d={d[name]} /></svg> }
+function Icon({ name }) { const d = { home: 'm3 10 9-7 9 7v10H3ZM9 20v-7h6v7', feed: 'M4 6h16M4 12h16M4 18h11', heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z', send: 'm22 2-7 20-4-9-9-4Z', user: 'M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', x: 'M18 6 6 18M6 6l12 12', refresh: 'M20 4v7h-7M4 13a8 8 0 1 0 2-5', history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4' }; return <svg viewBox="0 0 24 24"><path d={d[name]} /></svg> }
 function salary({salary_from, salary_to, currency}) {
   const from = Number(salary_from), to = Number(salary_to)
   const amount = (value) => value.toLocaleString('ru-RU')
@@ -36,14 +47,33 @@ function historyTags(conditions) {
 }
 
 function App() {
-  const [tab, setTab] = useState('feed'), [profile, setProfile] = useState(() => { const saved = stored(PROFILE_KEY, initialProfile); return {...initialProfile, ...saved, format: saved.format === 'Любой' ? 'any' : saved.format || 'any', advanced: {...advancedDefaults, ...(saved.advanced || {})}} }), [liked, setLiked] = useState(() => stored(LIKED_KEY, [])), [seen, setSeen] = useState(() => stored(SEEN_KEY, [])), [history, setHistory] = useState(() => stored(HISTORY_KEY, [])), [selected, setSelected] = useState([])
-  const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState({source: 0, matched: 0}), [profileSaved, setProfileSaved] = useState(false)
+  const [tab, setTab] = useState(currentTab)
+  const [filters, setFilters] = useState(readFilters)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filterCount = activeFilterCount(filters)
+  useEffect(() => {
+    function syncTab() {
+      setFiltersOpen(false)
+      setTab(currentTab())
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', syncTab)
+    return () => window.removeEventListener('hashchange', syncTab)
+  }, [])
+  function navigate(id) { window.location.hash = id }
+  function applyFilters(next) {
+    const saved = saveFilters(next)
+    if (JSON.stringify(saved) !== JSON.stringify(filters)) setFilters(saved)
+    setFiltersOpen(false)
+  }
+  const [liked, setLiked] = useState(() => stored(LIKED_KEY, [])), [seen, setSeen] = useState(() => stored(SEEN_KEY, [])), [history, setHistory] = useState(() => stored(HISTORY_KEY, [])), [selected, setSelected] = useState([])
+  const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState({source: 0, matched: 0})
   const searchRun = useRef(null)
   const loadedTags = useRef(null)
   const rememberDetails = useCallback((id, conditions) => {
     loadedTags.current = {id, tags: historyTags(conditions)}
   }, [])
-  const pointer = useRef(null); const decisionLocked = useRef(false); const exitTimer = useRef(null); const requestSequence = useRef(0); const requestController = useRef(null); const reloadAfterClear = useRef(false); const profileNoticeTimer = useRef(null)
+  const pointer = useRef(null); const decisionLocked = useRef(false); const exitTimer = useRef(null); const requestSequence = useRef(0); const requestController = useRef(null); const reloadAfterClear = useRef(false)
   const [outgoing, setOutgoing] = useState(null), [motion, setMotion] = useState({x: 0, y: 0, dragging: false, exiting: false})
   const likedIds = useMemo(() => new Set(liked.map((job) => job.id)), [liked]); const seenRef = useRef(null); if (!seenRef.current) seenRef.current = migrateViewed(seen, history, liked); const likedRef = useRef(liked); likedRef.current = liked
   const upcoming = useMemo(() => {
@@ -56,23 +86,20 @@ function App() {
   }, [jobs, seen])
   const current = upcoming[0]
   useEffect(() => localStorage.setItem(LIKED_KEY, JSON.stringify(liked)), [liked]); useEffect(() => localStorage.setItem(SEEN_KEY, JSON.stringify(seen)), [seen]); useEffect(() => localStorage.setItem(HISTORY_KEY, JSON.stringify(history)), [history])
-  useEffect(() => () => { clearTimeout(exitTimer.current); clearTimeout(profileNoticeTimer.current) }, [])
+  useEffect(() => () => clearTimeout(exitTimer.current), [])
   useEffect(() => { if (!outgoing) decisionLocked.current = false }, [index, outgoing])
   useEffect(() => { if (tab !== 'feed' && pointer.current) { pointer.current = null; setMotion({x: 0, y: 0, dragging: false, exiting: false}) } }, [tab])
   function load() {
     if (requestController.current) return
     loadedTags.current = null
-    const searchProfile = {...initialProfile, ...stored(PROFILE_KEY, initialProfile)}
+    searchRun.current = null
     setStats({source: 0, matched: 0})
     setIndex(0)
     setJobs([])
-    if (!searchProfile.apiEnabled) { setStatus('disabled'); return }
-    const salaryMin = Number(searchProfile.salary.replace(/\D/g, ''))
-    const params = {profession: searchProfile.profession, skills: searchProfile.skills, city: searchProfile.city, work_format: searchProfile.format}
-    if (salaryMin) params.salary_min = String(salaryMin)
+    if (!filters.apiEnabled) { setStatus('disabled'); return }
     // Keep bundle boundaries stable while decisions are made on pages already shown.
     searchRun.current = {
-      params, depth: searchProfile.searchDepth, progress: createSearchProgress(),
+      params: Object.fromEntries(filterParams(filters)), depth: filters.searchDepth, progress: createSearchProgress(),
       initiallySeen: new Set(seenRef.current), initiallyLiked: likedRef.current,
     }
     void resumeSearch()
@@ -105,7 +132,7 @@ function App() {
       }
     }
   }
-  useEffect(() => { if (tab !== 'feed') return; load(); return () => { requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab])
+  useEffect(() => { if (tab !== 'feed') return; load(); return () => { requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
   useEffect(() => { if (reloadAfterClear.current) { reloadAfterClear.current = false; if (tab === 'feed') load() } }, [liked, seen, history])
   function decide(like) {
     if (!current) return
@@ -181,15 +208,20 @@ function App() {
   const displayedJob = outgoing || current
   const behind = outgoing ? upcoming.slice(0, 3) : upcoming.slice(1)
   const cardStyle = {transform: `translate3d(${motion.x}px, ${motion.y}px, 0) rotate(${Math.max(-12, Math.min(12, motion.x / 20))}deg)`}
-  const nav = [['feed', 'Лента', 'feed'], ['liked', 'Понравившиеся', 'heart'], ['history', 'История', 'history'], ['notifications', 'Уведомления', 'bell']]
-  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={setTab} count={liked.length}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} onClick={() => setTab('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
+  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
+    {tab === 'home' && <Home onFeed={() => navigate('feed')}/>}
     {tab === 'feed' && <section className="feed">
       <header className="feed-header">
         <h1>Лента вакансий</h1>
-        <button className="feed-refresh" onClick={load} disabled={Boolean(outgoing) || loading} aria-label="Обновить ленту"><RefreshCw aria-hidden="true"/><span>Обновить</span></button>
+        <div className="feed-tools">
+          <button className="feed-filters" aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}>
+            <SlidersHorizontal aria-hidden="true"/>Фильтры{filterCount > 0 && <b aria-label={`Активных фильтров: ${filterCount}`}>{filterCount}</b>}
+          </button>
+          <button className="feed-refresh" onClick={load} disabled={Boolean(outgoing) || loading} aria-label="Обновить ленту"><RefreshCw aria-hidden="true"/><span>Обновить</span></button>
+        </div>
       </header>
       <div className="feed-stage">
-        {status === 'disabled' && <div className="state"><b>API отключён</b><span>Включите «Работу России» в профиле для загрузки реальных вакансий.</span></div>}
+        {status === 'disabled' && <div className="state"><b>API отключён</b><span>Чтобы загрузить вакансии, включите источник «Работа России» в фильтрах.</span></div>}
         {loading && !displayedJob && <div className="state loading-state" role="status"><span className="loading-star" aria-hidden="true">✦</span><span>Ищем актуальные вакансии…</span></div>}
         {status === 'source-error' && <div className="source-error feed-load-error">
           <span role="status">{stats.source > 0 ? 'Часть вакансий не загрузилась.' : 'Не удалось загрузить вакансии.'}</span>
@@ -205,7 +237,7 @@ function App() {
             <dl className="card-facts">
               <div><dt>Работодатель</dt><dd>{displayedJob.company || 'Компания не указана'}</dd></div>
               <div><dt>Город</dt><dd>{displayedJob.city || 'Город не указан'}</dd></div>
-              {profile.format !== 'any' && <div><dt>Формат по фильтру</dt><dd>{profile.format}</dd></div>}
+              {filters.format !== 'any' && <div><dt>Формат по фильтру</dt><dd>{filters.format}</dd></div>}
             </dl>
             {(displayedJob.members?.length > 1 || displayedJob.alternatives?.length > 0) && <details className="group-links">
               <summary>Похожие объявления</summary>
@@ -215,7 +247,7 @@ function App() {
         </div>}
         {loading && displayedJob && <p className="feed-loading-more" role="status">Загружаем ещё вакансии…</p>}
         {!loading && status === 'ready' && !displayedJob && (stats.matched === 0
-          ? <Empty icon="feed" title="Нет вакансий по вашим фильтрам" text={`Источник проверил ${stats.source} вакансий. Измените фильтры в профиле и обновите ленту.`}/>
+          ? <Empty icon="feed" title="Нет вакансий по вашим фильтрам" text={`Проверено вакансий: ${stats.source}. Измените условия в панели «Фильтры».`}/>
           : <Empty icon="feed" title="Все найденные вакансии просмотрены" text="Измените фильтры или сбросьте историю просмотра."/>
         )}
       </div>
@@ -224,6 +256,7 @@ function App() {
         <button disabled={Boolean(outgoing)} onClick={() => animateDecision(true)}>В понравившиеся<ArrowRight aria-hidden="true"/></button>
       </div>}
       {displayedJob && <VacancyDetails key={displayedJob.id} job={displayedJob} apiUrl={API_URL} onLoaded={rememberDetails}/>}
+      {filtersOpen && <FilterDrawer filters={filters} onApply={applyFilters} onClose={() => setFiltersOpen(false)}/>}
     </section>}
     {tab === 'liked' && <section><header><div><em>Ваша подборка</em><h1>Понравившиеся</h1></div></header>{!liked.length ? <Empty icon="heart" title="Здесь появятся ваши находки" text="Ставьте лайк вакансиям в ленте, чтобы вернуться к ним позже."/> : <div className="liked">{liked.map((job) => <article key={job.id}><a className="liked-link" href={job.url} target="_blank" rel="noopener noreferrer"><h2>{job.title}</h2><p>{job.company || 'Компания не указана'} · {job.city || 'Город не указан'}</p><b>{salary(job)}</b></a><button className="remove-liked" type="button" aria-label={`Удалить из понравившихся: ${job.title}`} onClick={() => { setLiked((all) => all.filter((item) => item.id !== job.id)); setSelected((all) => all.filter((id) => id !== job.id)) }}><Icon name="x"/></button></article>)}</div>}</section>}
     {tab === 'history' && <section><header><div><h1>История</h1><p className="history-intro">Здесь можно вернуться к просмотренным вакансиям.</p></div></header>
@@ -244,22 +277,14 @@ function App() {
     </section>}
     {tab === 'notifications' && <section><header><div><em>Следите за лентой</em><h1>Уведомления</h1></div></header><Empty icon="bell" title="Уведомлений пока нет" text="Мы пока не отправляем уведомления о новых вакансиях."/></section>}
     {tab === 'responses' && <section><header><div><em>Контроль процесса</em><h1>Отклики</h1></div></header><Empty icon="send" title="Откликов пока нет" text="Выберите вакансии в понравившихся — здесь появится история ваших откликов."/></section>}
-    {tab === 'profile' && <section className="profile-page">
-      <header><div><em>Настройки поиска</em><h1>Ваш профиль</h1></div></header>
-      <form onSubmit={(event) => { event.preventDefault(); localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); setProfileSaved(true); clearTimeout(profileNoticeTimer.current); profileNoticeTimer.current = setTimeout(() => setProfileSaved(false), 3000) }}>
-        <div className="profile">
-          {[['profession', 'Профессия', 'Например, Python-разработчик'], ['skills', 'Навыки', 'FastAPI, PostgreSQL, Docker'], ['salary', 'Желаемая зарплата', 'от 180 000 ₽'], ['city', 'Город', 'Москва']].map(([key, label, hint]) => <label key={key}>{label}<input value={profile[key]} placeholder={hint} onChange={(e) => { setProfile({...profile, [key]: e.target.value}); setProfileSaved(false); }}/></label>)}
-          <label>Формат работы<select value={profile.format} onChange={(e) => { setProfile({...profile, format: e.target.value}); setProfileSaved(false); }}><option value="any">Любой</option><option>Удалённо</option><option>Гибрид</option><option>Офис</option></select></label>
-          <div className="profile-actions"><button className="save-profile" type="submit">Сохранить изменения</button><span className="save-notice" role="status">{profileSaved ? 'Профиль сохранён' : ''}</span></div>
-        </div>
-        <div className="profile-settings">
-          <label className="search-depth">Глубина поиска: до {profile.searchDepth} вакансий источника<input type="range" min="100" max="500" step="100" value={profile.searchDepth} onChange={(e) => { setProfile({...profile, searchDepth: Number(e.target.value)}); setProfileSaved(false); }}/><small>Больше проверенных вакансий — дольше загрузка; совпадений может быть меньше.</small></label>
-          <div className="source-setting"><span>Источник: «Работа России» · {profile.apiEnabled ? 'включён' : 'выключен'}</span><button type="button" aria-pressed={profile.apiEnabled} onClick={() => { setProfile({...profile, apiEnabled: !profile.apiEnabled}); setProfileSaved(false); }}>{profile.apiEnabled ? 'Отключить' : 'Включить'}</button></div>
-        </div>
-      </form>
-      <button className="clear-history" type="button" onClick={clearHistoryAndFavorites}>Очистить историю и избранное</button>
-    </section>}
-  </main><nav className="mobile"><Nav items={[...nav, ['profile', 'Профиль', 'user']]} tab={tab} setTab={setTab} count={liked.length}/></nav></div>
+    {tab === 'profile' && <PersonalProfile onClear={clearHistoryAndFavorites}/>}
+  </main><nav className="mobile" aria-label="Основная навигация"><Nav items={mobileNav} tab={tab} setTab={navigate} count={liked.length} mobile/></nav></div>
 }
-function Nav({ items, tab, setTab, count }) { return <>{items.map(([id, label, icon]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}><Icon name={icon}/><span>{label}</span>{id === 'liked' && count > 0 && <b>{count}</b>}</button>)}</> }
+function Nav({ items, tab, setTab, count, mobile }) {
+  return items.map(([id, label, icon]) => <button key={id} aria-label={label}
+    aria-current={tab === id ? 'page' : undefined} className={tab === id ? 'active' : ''}
+    onClick={() => setTab(id)}><Icon name={icon}/><span>{mobile && id === 'liked' ? 'Избранное' : label}</span>
+    {id === 'liked' && count > 0 && <b>{count}</b>}
+  </button>)
+}
 createRoot(document.getElementById('root')).render(<App />)

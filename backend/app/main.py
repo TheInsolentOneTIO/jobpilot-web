@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Path as ApiPath, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from .network_diagnostic import run_diagnostic
+from .search_filters import AdditionalFilters, Education, Employment, Experience, Schedule, format_matches
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 app = FastAPI(title="JobPilot Web API")
@@ -115,10 +116,6 @@ def normalize(value: Any) -> str:
     return " ".join(str(value or "").lower().replace("ё", "е").split())
 
 
-def vacancy_text(vacancy: dict[str, Any]) -> str:
-    return normalize(" ".join(str(vacancy.get(field) or "") for field in ("job-name", "duty", "requirements", "schedule")))
-
-
 def profession_matches(vacancy: dict[str, Any], profession: str) -> bool:
     query = normalize(profession)
     if not query:
@@ -131,24 +128,7 @@ def profession_matches(vacancy: dict[str, Any], profession: str) -> bool:
     return bool(meaningful_words) and all(word in title for word in meaningful_words)
 
 
-def format_matches(vacancy: dict[str, Any], work_format: str) -> bool:
-    requested = normalize(work_format)
-    if requested in {"любой", "any"}:
-        return True
-    if not requested:
-        return False
-    text = vacancy_text(vacancy)
-    if "удален" in requested:
-        return any(marker in text for marker in ("удален", "дистанцион", "remote"))
-    if "гибрид" in requested:
-        return "гибрид" in text
-    if "офис" in requested:
-        return any(marker in text for marker in ("офис", "на территории работодателя"))
-    return False
-
-
-def address_cities(vacancy: dict[str, Any]) -> list[str]:
-    """Extract city names from the source's structured work addresses."""
+def work_locations(vacancy: dict[str, Any]) -> list[str]:
     addresses = vacancy.get("addresses")
     if not isinstance(addresses, dict):
         return []
@@ -157,31 +137,67 @@ def address_cities(vacancy: dict[str, Any]) -> list[str]:
         entries = [entries]
     if not isinstance(entries, list):
         return []
-    cities = []
+    locations = []
     for entry in entries:
-        if not isinstance(entry, dict) or not isinstance(entry.get("location"), str):
+        if not isinstance(entry, dict) or not isinstance(entry.get("location"), str) or not entry["location"].strip():
             return []
-        parts = [normalize(part) for part in re.split(r"[,;]", entry["location"]) if part.strip()]
-        found = [match.group(1).strip() for part in parts if (match := re.fullmatch(r"(?:город\s+|г(?:\.\s*|\s+))(.+)", part))]
-        if not found and parts and parts[0] in {"москва", "санкт-петербург"}:
-            found = [parts[0]]
+        locations.append(entry["location"])
+    return locations
+
+
+def location_cities(parts: list[str]) -> list[str]:
+    found = []
+    for part in parts:
+        match = re.fullmatch(r"(?:город\s+|г(?:\.\s*|\s+))(.+)", part) or re.fullmatch(r"(.+)\s+город", part)
+        if match:
+            found.append(match.group(1).strip())
+    if not found and parts and parts[0] in {"москва", "санкт-петербург"}:
+        return [parts[0]]
+    return found
+
+
+def location_parts(location: str) -> list[str]:
+    return [normalize(part) for part in re.split(r"[,;]", location) if part.strip()]
+
+
+def address_cities(vacancy: dict[str, Any]) -> list[str]:
+    """Extract city names from the source's structured work addresses."""
+    cities = []
+    for location in work_locations(vacancy):
+        found = location_cities(location_parts(location))
         if not found:
             return []
         cities.extend(found)
     return cities
 
 
-def city_matches(vacancy: dict[str, Any], city: str) -> bool:
+NEARBY_REGIONS = {"москва": ("московская область", "50"), "санкт-петербург": ("ленинградская область", "47")}
+
+
+def city_matches(vacancy: dict[str, Any], city: str, include_region: bool = False) -> bool:
     requested = normalize(city)
     if not requested:
         return True
     requested = re.sub(r"^(?:город\s+|г(?:\.\s*|\s+))", "", requested)
-    cities = address_cities(vacancy)
-    if not cities or any(actual != requested for actual in cities):
-        return False
     region_data = vacancy.get("region")
     region = normalize(region_data.get("name")) if isinstance(region_data, dict) else ""
     region_code = str(region_data.get("region_code") or "").strip() if isinstance(region_data, dict) else ""
+    if include_region and requested in NEARBY_REGIONS:
+        oblast_name, oblast_code = NEARBY_REGIONS[requested]
+        if region == oblast_name and (not region_code or region_code.startswith(oblast_code)):
+            locations = work_locations(vacancy)
+            # Two independent signals: the vacancy region and every listed workplace.
+            for location in locations:
+                parts = location_parts(location)
+                if not parts or parts[0] != oblast_name:
+                    return False
+                cities = location_cities(parts)
+                if not cities or any(name in NEARBY_REGIONS for name in cities):
+                    return False
+            return bool(locations)
+    cities = address_cities(vacancy)
+    if not cities or any(actual != requested for actual in cities):
+        return False
     if requested in {"москва", "санкт-петербург"}:
         aliases = {requested, f"город {requested}", f"г. {requested}", f"г {requested}"}
         expected_code = "77" if requested == "москва" else "78"
@@ -202,12 +218,14 @@ def salary_matches(vacancy: dict[str, Any], salary_min: int | None) -> bool:
     return lower >= salary_min or upper >= salary_min
 
 
-def matches_profile(vacancy: dict[str, Any], profession: str, city: str, salary_min: int | None, work_format: str) -> bool:
+def matches_profile(vacancy: dict[str, Any], profession: str, city: str, salary_min: int | None, work_format: str,
+                    filters: AdditionalFilters = AdditionalFilters()) -> bool:
     return (
         profession_matches(vacancy, profession)
         and format_matches(vacancy, work_format)
-        and city_matches(vacancy, city)
+        and city_matches(vacancy, city, filters.include_region)
         and salary_matches(vacancy, salary_min)
+        and filters.matches(vacancy)
     )
 
 
@@ -247,13 +265,14 @@ def to_item(vacancy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def filter_vacancies(records: list[Any], profession: str, city: str, salary_min: int | None, work_format: str) -> list[dict[str, Any]]:
+def filter_vacancies(records: list[Any], profession: str, city: str, salary_min: int | None, work_format: str,
+                     filters: AdditionalFilters = AdditionalFilters()) -> list[dict[str, Any]]:
     items = []
     for entry in records:
         data = entry.get("vacancy") if isinstance(entry, dict) else None
         if not isinstance(data, dict) or not data.get("id"):
             continue
-        if matches_profile(data, profession, city, salary_min, work_format):
+        if matches_profile(data, profession, city, salary_min, work_format, filters):
             items.append(to_item(data))
     return items
 
@@ -288,7 +307,9 @@ async def get_source_response(client: httpx.AsyncClient, url: str, *, params: di
         raise
 
 
-async def fetch_trudvsem(client: httpx.AsyncClient, text: str, limit: int, offset: int, profession: str, city: str, salary_min: int | None, work_format: str) -> tuple[list[dict[str, Any]], int, dict[str, str | int] | None]:
+async def fetch_trudvsem(client: httpx.AsyncClient, text: str, limit: int, offset: int, profession: str, city: str,
+                         salary_min: int | None, work_format: str, filters: AdditionalFilters = AdditionalFilters()
+                         ) -> tuple[list[dict[str, Any]], int, dict[str, str | int] | None]:
     try:
         response = await get_source_response(client, TRUDVSEM_URL, params={"text": text, "limit": limit, "offset": offset}, retry=True)
     except (TimeoutError, httpx.TimeoutException):
@@ -302,7 +323,7 @@ async def fetch_trudvsem(client: httpx.AsyncClient, text: str, limit: int, offse
     except ValueError:
         return [], 0, source_error("Работа России", 502, "Work Russia API returned invalid JSON")
     records = records if isinstance(records, list) else []
-    return filter_vacancies(records, profession, city, salary_min, work_format), len(records), None
+    return filter_vacancies(records, profession, city, salary_min, work_format, filters), len(records), None
 
 
 def source_client() -> httpx.AsyncClient:
@@ -345,8 +366,15 @@ async def vacancies(
     page: int = Query(default=0, ge=0),
     per_page: int = Query(default=20, ge=1, le=100),
     source_limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    experience: Experience = "any",
+    education: Education = "any",
+    employment: Employment = "any",
+    schedule: Schedule = "any",
+    include_region: bool = False,
 ) -> dict[str, Any]:
     text = profession or skills
+    filters = AdditionalFilters(experience=experience, education=education, employment=employment,
+                                schedule=schedule, include_region=include_region)
     async with source_client() as client:
-        items, source_total, error = await fetch_trudvsem(client, text, source_limit, page, profession, city, salary_min, work_format)
+        items, source_total, error = await fetch_trudvsem(client, text, source_limit, page, profession, city, salary_min, work_format, filters)
     return {"items": items[:per_page], "source_total": source_total, "matched_total": len(items), "source_errors": [error] if error else []}
