@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {previewRows, selectedChanges} from './resumeFields'
+import {readFilters} from './filters'
 
 const formats = {pdf:'application/pdf', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt:'text/plain'}
 const limit = 16000
@@ -42,7 +43,7 @@ export default function ResumeAssistant({apiUrl, onApply, notify}) {
       if (extracting) {
         setText(data.text); setFile(null); setStatus('Текст извлечён. Проверьте его перед отправкой.')
       } else {
-        setRows(previewRows(data)); setScope('all'); setStatus('Анализ завершён')
+        setRows(previewRows(data, readFilters())); setScope('all'); setStatus('Анализ завершён')
         notify('Резюме успешно проанализировано')
       }
     } catch (error) {
@@ -92,7 +93,8 @@ export default function ResumeAssistant({apiUrl, onApply, notify}) {
           {!rows.some(row => row.group === group) && <p>Подтверждённых данных нет.</p>}
           {rows.filter(row => row.group === group).map(row => <div className="resume-row" key={row.name}>
             <label className="resume-check"><input type="checkbox" checked={row.selected} onChange={e => edit(group,row.name,{selected:e.target.checked})}/>{row.label}</label>
-            {row.options ? <select disabled={!row.selected} aria-label={row.label} value={row.value} onChange={e => edit(group,row.name,{value:e.target.value})}>
+            {row.reset ? <small>Снять прежнюю рекомендацию «{row.previousLabel}». В этом анализе она отсутствует.</small>
+              : row.options ? <select disabled={!row.selected} aria-label={row.label} value={row.value} onChange={e => edit(group,row.name,{value:e.target.value})}>
               {row.options.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
               : row.multiline ? <textarea rows={2} disabled={!row.selected} aria-label={row.label} value={row.value}
                 maxLength={1500} onChange={e => edit(group,row.name,{value:e.target.value})}/>

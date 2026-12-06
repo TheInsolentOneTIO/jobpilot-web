@@ -15,7 +15,7 @@ LABELS = {
     "city": r"(?:(?:желаемый|предпочтительный) город(?: (?:работы|поиска))?|город (?:работы|поиска))",
     "salary": r"(?:(?:желаемая|минимальная|ожидаемая) (?:зарплата|заработная плата)|(?:желаемый|минимальный|ожидаемый) (?:доход|оклад)|зарплатные ожидания)",
     "skills": r"(?:ключевые слова (?:для )?поиска|навыки для поиска)",
-    "experience": r"(?:(?:общий|суммарный) )?(?:опыт(?: работы)?|(?:трудовой )?стаж)",
+    "experience": r"(?:(?:общий|суммарный|совокупный) )?(?:(?:профессиональный|коммерческий|трудовой) )?(?:опыт|стаж)(?: работы)?",
     "specialty": r"(?:направление (?:подготовки|обучения)|специальность(?: по диплому)?)",
 }
 SEARCH_LABELS = {"профессия": "profession", "должность": "profession", "город": "city", "зарплата": "salary"}
@@ -50,7 +50,8 @@ def experience_category(text: str) -> str | None:
     """Contain the whole interval; at a shared endpoint prefer the lower band."""
     text = normalized(text)
     # Optional description after the total, e.g. "2 года в разработке".
-    text = re.split(r"\s+в\s+|\s*,\s*(?=[а-я])", text, maxsplit=1)[0]
+    text = re.split(r"\s+в\s+|\s*,\s*(?=[а-я])|\s+(?=(?:коммерческ|профессиональн|разработк|работы\b))", text, maxsplit=1)[0]
+    text = re.sub(rf"({YEARS}),\s*(?=\d)", r"\1 ", text)
     text = re.sub(r"\b(?:" + "|".join(NUM_WORDS) + r")\b", lambda m: NUM_WORDS[m[0]], text)
     combined = re.fullmatch(rf"(\d{{1,2}}) {YEARS}(?: и)? (\d{{1,2}}) {MONTHS}", text)
     if combined:
@@ -114,6 +115,10 @@ def explicit_values(source: str) -> dict[str, tuple[str | int, str] | None]:
                 record("specialty", direction[1], direction[0])
             match = FIELD_LINE.fullmatch(clause)
             if not match:
+                # A total in running text takes precedence over the quoted tenure at one job.
+                match = re.search(r"\b((?:общий|суммарный|совокупный) " + LABELS["experience"] +
+                                  r")\s+(?:составляет\s+)?(.+)$", clause, re.I)
+            if not match:
                 continue
             name = normalized(match[1])
             field = next((key for key, pattern in LABELED.items() if pattern.fullmatch(name)), None)
@@ -129,7 +134,7 @@ def explicit_values(source: str) -> dict[str, tuple[str | int, str] | None]:
                 value = minimum_rubles(value)
             elif field == "experience":
                 value = experience_category(value)
-                if name.startswith(("общий ", "суммарный ")):
+                if name.startswith(("общий ", "суммарный ", "совокупный ")):
                     field = "total_experience"
             elif field in {"city", "profession"} and (
                 re.search(r"[,;/!?]|\s(?:или|либо)\s|^(?:не |любо|без разницы)", value, re.I)

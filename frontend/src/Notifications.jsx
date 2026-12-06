@@ -35,8 +35,8 @@ export default function Notifications({inbox}) {
         <button onClick={inbox.clear}>Очистить</button>
       </div>
       <ul>{inbox.items.map(item => <li key={item.id}>
-        <div><strong>{item.text}</strong><small>{new Date(item.time).toLocaleString('ru-RU')}</small></div>
-        {!item.read && <button onClick={() => inbox.read(item.id)}>Прочитано</button>}
+        <div><strong>{!item.read && <span className="unread-dot" aria-label="Непрочитано" role="img"/>}{item.text}</strong><small>{new Date(item.time).toLocaleString('ru-RU')}</small></div>
+        {!item.read && <button onClick={() => inbox.read(item.id)}>Отметить прочитанным</button>}
       </li>)}</ul>
     </> : <div className="empty"><h2>Уведомлений пока нет</h2><p>Здесь появятся события профиля и новые записи журнала.</p></div>}
   </section>

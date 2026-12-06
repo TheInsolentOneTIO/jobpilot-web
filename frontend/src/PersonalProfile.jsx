@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import './home-profile.css'
 import ResumeAssistant from './ResumeAssistant'
 import {mergeSearch, profileFields as fields, searchFields} from './resumeFields'
-import {readFilters} from './filters'
+import {readFilters, savedFilterValue} from './filters'
 import './resume.css'
 
 const storageKey = 'jobpilot.personal-profile'
@@ -44,15 +44,15 @@ export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify 
     const search = readFilters()
     const next = mergeSearch(search, filters)
     const changedProfile = Object.keys(profile).filter(key => saved[key] !== profile[key])
-    const changedSearch = searchFields.filter(({name, options}) => name in filters &&
-      (options && name !== 'format' ? search.advanced[name] : search[name]) !== filters[name])
+    const changedSearch = searchFields.filter(({name}) => name in filters &&
+      savedFilterValue(search, name) !== savedFilterValue(next, name))
     if (profile.age && (!/^\d+$/.test(profile.age) || +profile.age < 1 || +profile.age > 120) ||
         filters.salary && (!/^\d+$/.test(filters.salary) || +filters.salary < 1 || +filters.salary > 100000000)) {
       window.alert('Проверьте возраст (1–120) и зарплату (1–100 000 000 ₽).'); return false
     }
     const labels = [
       ...fields.filter(f => f.name in profile).map(f => 'Профиль — ' + f.label),
-      ...searchFields.filter(f => f.name in filters).map(f => 'Поиск — ' + f.label),
+      ...searchFields.filter(f => f.name in filters).map(f => 'Поиск — ' + f.label + (filters[f.name] === null ? ' (снять ограничение)' : '')),
     ]
     if (!window.confirm('Сохранить выбранные значения? Заполненные поля из списка будут заменены.\n\n' + labels.join('\n'))) return false
     const original = localStorage.getItem(storageKey)

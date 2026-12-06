@@ -1,4 +1,4 @@
-import {advancedFields, regionForCity} from './filters.js'
+import {advancedFields, regionForCity, savedFilterValue} from './filters.js'
 
 export const profileFields = [
   {name:'name', label:'Имя или псевдоним'}, {name:'age', label:'Возраст', type:'number'},
@@ -14,11 +14,16 @@ export const searchFields = [
   {name:'format',label:'Формат работы',options:[['Удалённо','Удалённая работа']]},
 ]
 
-export function previewRows(analysis) {
+export function previewRows(analysis, savedFilters = {}) {
   return Object.entries({profile:profileFields, filters:searchFields}).flatMap(([group, fields]) =>
     fields.flatMap(field => {
       const parsed = analysis[group][field.name]
-      if (parsed == null) return []
+      if (parsed == null) {
+        const previous = savedFilters.aiApplied?.[field.name]
+        if (group !== 'filters' || previous == null || savedFilterValue(savedFilters, field.name) !== previous) return []
+        const previousLabel = field.options?.find(([key]) => key === previous)?.[1] ?? previous
+        return [{...field, group, selected:true, reset:true, previousLabel}]
+      }
       const value = group === 'filters' ? parsed.value : parsed
       return [{...field, group, value:String(value), evidence: group === 'filters' ? parsed.evidence : '', selected:true}]
     }))
@@ -27,18 +32,27 @@ export function previewRows(analysis) {
 export function selectedChanges(rows, scope) {
   const changes = {profile:{}, filters:{}}
   for (const row of rows) {
+    if (!row.selected || (scope !== 'all' && row.group !== scope)) continue
+    if (row.reset) { changes.filters[row.name] = null; continue }
     const value = row.value.trim()
-    if (row.selected && value && (scope === 'all' || row.group === scope)) changes[row.group][row.name] = value
+    if (value) changes[row.group][row.name] = value
   }
   return changes
 }
 
 export function mergeSearch(filters, changes) {
   const next = {...filters, advanced:{...filters.advanced}}
+  const owned = {...filters.aiApplied}
   for (const [name, value] of Object.entries(changes)) {
-    if (advancedFields.some(field => field.key === name)) next.advanced[name] = value
-    else next[name] = value
+    const previous = savedFilterValue(filters, name)
+    if (value === null && (!Object.hasOwn(owned, name) || owned[name] !== previous)) continue
+    const advanced = advancedFields.some(field => field.key === name)
+    if (advanced) next.advanced[name] = value ?? 'any'
+    else next[name] = value ?? (name === 'format' ? 'any' : '')
+    if (value === null) delete owned[name]
+    else if (previous !== value) owned[name] = value
   }
+  if (filters.aiApplied || Object.keys(owned).length) next.aiApplied = owned
   if (regionForCity(next.city) !== regionForCity(filters.city)) next.includeRegion = false
   return next
 }

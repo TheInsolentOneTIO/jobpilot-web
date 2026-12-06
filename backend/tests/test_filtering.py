@@ -26,6 +26,22 @@ def vacancy(*, vacancy_id="1", title="Python developer", region="Москва", 
 
 
 class ProfileFilteringTests(unittest.TestCase):
+    def test_page_metadata_is_independent_of_strict_filters_and_local_check_limit(self):
+        valid = {**vacancy(), "requirement": {"experience": 2, "education": "Высшее"}}
+        other = {**valid, "requirement": {"experience": 0, "education": "Высшее"}}
+        rows = [None, {"vacancy": other}, {"vacancy": valid}, {"vacancy": valid}]
+        client = TestClient(app)
+        for offset, total, more in [(0, 70, True), (1, 54, False)]:
+            def source(request):
+                self.assertEqual(dict(request.url.params), {"limit": "50", "offset": str(offset), "text": "Python"})
+                return httpx.Response(200, json={"meta": {"limit": 50, "total": total}, "results": {"vacancies": rows}})
+            with patch("app.main.source_client", return_value=httpx.AsyncClient(transport=httpx.MockTransport(source))):
+                page = client.get("/api/vacancies", params={"profession": "Python", "city": "Москва", "salary_min": 100000,
+                    "experience": "1_3", "education": "higher", "source_limit": 50, "page": offset, "check_limit": 2}).json()
+            self.assertEqual((page["source_total"], page["checked_total"], page["matched_total"],
+                              page["available_total"], page["has_more"]), (4, 2, 1, total, more))
+            self.assertEqual(len(page["items"]), 1)
+
     def test_abakan_teacher_list_includes_source_details_without_a_card_request(self):
         # Field layout from the source list. Only the public fields relevant to this regression.
         raw = {
@@ -207,7 +223,8 @@ class ProfileFilteringTests(unittest.TestCase):
             {"vacancy": vacancy(vacancy_id="no-salary", salary_min=0, salary_max=0, duty="")},
             {"vacancy": vacancy(vacancy_id="other-city", region="Брянская область", duty="")},
         ]
-        items = filter_vacancies(records, "", "", None, "any")
+        items, checked = filter_vacancies(records, "", "", None, "any")
+        self.assertEqual(checked, 2)
         self.assertEqual({item["id"] for item in items}, {"trudvsem-no-salary", "trudvsem-other-city"})
 
     def test_known_maximum_below_required_salary_is_rejected(self):
@@ -225,7 +242,8 @@ class ProfileFilteringTests(unittest.TestCase):
             {"vacancy": vacancy(vacancy_id="salary", salary_max=170000)},
             {"vacancy": vacancy(vacancy_id="city", region="Брянская область", duty="Работа в офисе")},
         ]
-        items = filter_vacancies(records, "Python-разработчик", "Москва", 180000, "Удалённо")
+        items, checked = filter_vacancies(records, "Python-разработчик", "Москва", 180000, "Удалённо")
+        self.assertEqual(checked, 3)
         self.assertEqual([item["id"] for item in items], ["trudvsem-matching"])
 
     def test_source_pagination_offset_and_count_are_preserved(self):
@@ -237,10 +255,10 @@ class ProfileFilteringTests(unittest.TestCase):
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                 return await fetch_trudvsem(client, "Python", 100, 1, "Python-разработчик", "Москва", 180000, "Удалённо")
 
-        items, source_total, error = asyncio.run(run())
-        self.assertEqual(source_total, 1)
-        self.assertEqual(len(items), 1)
-        self.assertIsNone(error)
+        page = asyncio.run(run())
+        self.assertEqual(page["source_total"], 1)
+        self.assertEqual(len(page["items"]), 1)
+        self.assertFalse(page["source_errors"])
 
     def test_read_timeout_is_not_retried_and_is_logged_without_query_data(self):
         async def run():
@@ -256,9 +274,9 @@ class ProfileFilteringTests(unittest.TestCase):
                     result = await fetch_trudvsem(client, "private search", 100, 0, "", "", None, "any")
             return calls, result, logs.output
 
-        calls, (_, _, error), logs = asyncio.run(run())
+        calls, page, logs = asyncio.run(run())
         self.assertEqual(calls, 1)
-        self.assertEqual(error["status"], 504)
+        self.assertEqual(page["source_errors"][0]["status"], 504)
         self.assertTrue(any("host=opendata.trudvsem.ru" in line and "failure=read_timeout" in line for line in logs))
         self.assertFalse(any("private search" in line for line in logs))
 
@@ -294,8 +312,8 @@ class ProfileFilteringTests(unittest.TestCase):
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                 return await fetch_trudvsem(client, "", 50, 0, "", "", None, "any")
         with patch("app.main.SOURCE_DEADLINE_SECONDS", 0.03), self.assertLogs("uvicorn.error", level="INFO") as logs:
-            items, total, error = asyncio.run(run())
-        self.assertEqual((items, total, error["status"]), ([], 0, 504))
+            page = asyncio.run(run())
+        self.assertEqual((page["items"], page["checked_total"], page["source_errors"][0]["status"]), ([], 0, 504))
         self.assertEqual(len(calls), 1)
         self.assertIn("failure=total_timeout", logs.output[-1])
 
@@ -314,10 +332,10 @@ class ProfileFilteringTests(unittest.TestCase):
                 result = await fetch_trudvsem(client, "", 100, 0, "", "", None, "any")
             return calls, result
 
-        calls, (items, _, error) = asyncio.run(run())
+        calls, page = asyncio.run(run())
         self.assertEqual(calls, 2)
-        self.assertEqual(len(items), 1)
-        self.assertIsNone(error)
+        self.assertEqual(len(page["items"]), 1)
+        self.assertFalse(page["source_errors"])
 
     def test_forbidden_response_is_not_retried(self):
         async def run():
@@ -332,9 +350,9 @@ class ProfileFilteringTests(unittest.TestCase):
                 result = await fetch_trudvsem(client, "", 100, 0, "", "", None, "any")
             return calls, result
 
-        calls, (_, _, error) = asyncio.run(run())
+        calls, page = asyncio.run(run())
         self.assertEqual(calls, 1)
-        self.assertEqual(error["status"], 403)
+        self.assertEqual(page["source_errors"][0]["status"], 403)
 
     def test_dns_error_is_classified_for_diagnostics(self):
         request = httpx.Request("GET", "https://opendata.trudvsem.ru")

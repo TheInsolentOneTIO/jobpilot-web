@@ -70,7 +70,7 @@ function App() {
     setFiltersOpen(false)
   }
   const [liked, setLiked] = useState(() => stored(LIKED_KEY, [])), [seen, setSeen] = useState(() => stored(SEEN_KEY, [])), [history, setHistory] = useState(() => stored(HISTORY_KEY, [])), [selected, setSelected] = useState([])
-  const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState({source: 0, matched: 0})
+  const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState(createSearchProgress)
   const searchRun = useRef(null)
   const loadedTags = useRef(null)
   const rememberDetails = useCallback((id, conditions) => {
@@ -96,7 +96,7 @@ function App() {
     if (requestController.current) return
     loadedTags.current = null
     searchRun.current = null
-    setStats({source: 0, matched: 0})
+    setStats(createSearchProgress())
     setIndex(0)
     setJobs([])
     if (!filters.apiEnabled) { setStatus('disabled'); return }
@@ -121,7 +121,7 @@ function App() {
         onPage(progress) {
           if (requestId !== requestSequence.current) return
           const available = uniqueUnseen(progress.items, run.initiallySeen, run.initiallyLiked)
-          setStats({source: progress.sourceTotal, matched: progress.matchedTotal})
+          setStats({...progress})
           setJobs(collapseConsecutive(available))
         },
       })
@@ -209,6 +209,12 @@ function App() {
     setMotion({x: 0, y: 0, dragging: false, exiting: false})
   }
   const displayedJob = outgoing || current
+  const searchSummary = [
+    stats.exhausted && stats.checkedTotal < filters.searchDepth &&
+      (stats.availableTotal == null ? 'Выдача источника закончилась.' : `Выдача источника закончилась. Всего по запросу: ${stats.availableTotal}.`),
+    `Проверено вакансий: ${stats.checkedTotal} из ${filters.searchDepth}. Совпадений: ${stats.matchedTotal}.`,
+    stats.sourceTotal !== stats.checkedTotal && `Получено записей от источника: ${stats.sourceTotal}.`,
+  ].filter(Boolean).join(' ')
   const behind = outgoing ? upcoming.slice(0, 3) : upcoming.slice(1)
   const cardStyle = {transform: `translate3d(${motion.x}px, ${motion.y}px, 0) rotate(${Math.max(-12, Math.min(12, motion.x / 20))}deg)`}
   return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
@@ -227,7 +233,7 @@ function App() {
         {status === 'disabled' && <div className="state"><b>API отключён</b><span>Чтобы загрузить вакансии, включите источник «Работа России» в фильтрах.</span></div>}
         {loading && !displayedJob && <div className="state loading-state" role="status"><span className="loading-star" aria-hidden="true">✦</span><span>Ищем актуальные вакансии…</span></div>}
         {status === 'source-error' && <div className="source-error feed-load-error">
-          <span role="status">{stats.source > 0 ? 'Часть вакансий не загрузилась.' : 'Не удалось загрузить вакансии.'}</span>
+          <span role="status">{stats.checkedTotal > 0 ? `Часть вакансий не загрузилась. Проверено: ${stats.checkedTotal} из ${filters.searchDepth}.` : 'Не удалось загрузить вакансии.'}</span>
           <button type="button" onClick={resumeSearch}>Повторить загрузку</button>
         </div>}
         {displayedJob && <div className="card-stack">
@@ -249,9 +255,9 @@ function App() {
           </article>
         </div>}
         {loading && displayedJob && <p className="feed-loading-more" role="status">Загружаем ещё вакансии…</p>}
-        {!loading && status === 'ready' && !displayedJob && (stats.matched === 0
-          ? <Empty icon="feed" title="Нет вакансий по вашим фильтрам" text={`Проверено вакансий: ${stats.source}. Измените условия в панели «Фильтры».`}/>
-          : <Empty icon="feed" title="Все найденные вакансии просмотрены" text="Измените фильтры или сбросьте историю просмотра."/>
+        {!loading && stats.done && status === 'ready' && !displayedJob && (stats.matchedTotal === 0
+          ? <Empty icon="feed" title="Нет вакансий по вашим фильтрам" text={searchSummary + ' Измените условия в панели «Фильтры».'}/>
+          : <Empty icon="feed" title="Все найденные вакансии просмотрены" text={searchSummary + ' Измените фильтры или сбросьте историю просмотра.'}/>
         )}
       </div>
       {displayedJob && <div className="decisions">

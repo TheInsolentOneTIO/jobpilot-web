@@ -28,6 +28,11 @@ export function advancedValue(field, filters) {
   return field.options.find(([key, label]) => key === value || label === value)?.[0] ?? 'any'
 }
 
+export function savedFilterValue(filters, name) {
+  const advanced = advancedFields.find(field => field.key === name)
+  return advanced ? advancedValue(advanced, filters) : filters[name]
+}
+
 export function regionForCity(city) {
   const name = city.trim().toLowerCase().replace(/^г(?:ород\s+|\.\s*|\s+)/u, '')
   if (name === 'москва') return 'Московская область'
@@ -43,6 +48,11 @@ function normalizeFilters(saved) {
   if (!['Офис', 'Гибрид', 'Удалённо'].includes(values.format)) values.format = 'any'
   values.includeRegion = values.includeRegion === true && Boolean(regionForCity(values.city))
   values.advanced = {...saved?.advanced}
+  if (values.aiApplied) {
+    // Once the user changes a filter manually, AI no longer owns its value.
+    values.aiApplied = Object.fromEntries(Object.entries(values.aiApplied)
+      .filter(([key, value]) => savedFilterValue(values, key) === value))
+  }
   return values
 }
 

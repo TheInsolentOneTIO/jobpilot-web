@@ -28,4 +28,8 @@
 .inbox-tools, .inbox .empty { margin-top: 16px; }
 .inbox li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .inbox small { display: block; margin-top: 4px; }
+.unread-dot { display: inline-block; width: 7px; height: 7px; margin-inline-end: 7px; border-radius: 50%; background: #168366; vertical-align: middle; }
+@media (max-width: 480px) {
+  .inbox li { flex-wrap: wrap; }
+}
 @media (max-width: 720px) { .resume-assistant { padding: 14px; } .resume-assistant textarea, .resume-assistant select { font-size: 16px; } }

@@ -47,7 +47,7 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     const extraCard = {...second, id: '5', title: 'Ещё одна вакансия', url: 'https://example.org/5'}
     await page.route('**/api/vacancies?**', route => {
       requests++
-      return route.fulfill({json: {items: [first, similar, extraCard, second, third], source_total: 5, matched_total: 5}})
+      return route.fulfill({json: {items: [first, similar, extraCard, second, third], source_total: 5, matched_total: 5, has_more:false}})
     })
     await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
     const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
@@ -113,7 +113,7 @@ test('loads missing details once on demand and keeps the original accessible on 
   const brief = {...second, id: 'trudvsem-3', url: 'https://trudvsem.ru/vacancy/card/123/3',
     work_conditions: {experience_years: 0, education: 'Высшее'}}
   const last = {...third, id: 'trudvsem-4', url: 'https://trudvsem.ru/vacancy/card/123/4', work_addresses: ['Адрес из списка']}
-  await page.route('**/api/vacancies?**', r => r.fulfill({json: {items: [brief, last], source_total: 2, matched_total: 2}}))
+  await page.route('**/api/vacancies?**', r => r.fulfill({json: {items: [brief, last], source_total: 2, matched_total: 2, has_more:false}}))
   let calls = 0
   await page.route('**/api/vacancies/123/*', r => {
     calls++
@@ -158,7 +158,7 @@ test('renders the Abakan teacher list fields immediately and omits absent fields
       required_education: 'Не указано', experience_years: 0}}
   let detailCalls = 0
   await page.route('**/api/vacancies/*/*', route => { detailCalls++; return route.fulfill({status: 504}) })
-  await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [job], source_total: 1}}))
+  await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [job], source_total: 1, has_more:false}}))
   await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   await page.getByRole('button', {name: 'Подробнее о вакансии'}).click()
   const panel = page.getByRole('region', {name: 'Подробности вакансии'})
@@ -173,7 +173,7 @@ test('a stalled detail request with no list fields leaves the original link and 
   const page = await browser.newPage()
   t.after(() => page.close())
   const brief = {id: 'trudvsem-3', title: 'Вакансия', url: 'https://trudvsem.ru/vacancy/card/123/3'}
-  await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [brief], source_total: 1}}))
+  await page.route('**/api/vacancies?**', route => route.fulfill({json: {items: [brief], source_total: 1, has_more:false}}))
   await page.route('**/api/vacancies/123/3', () => {}) // Leave the request pending until the browser deadline.
   await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
   const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
@@ -192,6 +192,27 @@ test('a stalled detail request with no list fields leaves the original link and 
   assert.equal(await details.getByRole('link').getAttribute('href'), brief.url)
 })
 
+test('the feed waits for the final page and explains an exhausted search below target depth', async t => {
+  const page = await browser.newPage({viewport:{width:390,height:844}})
+  t.after(()=>page.close())
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  await page.route('**/api/vacancies?**', async route => {
+    const first = new URL(route.request().url()).searchParams.get('page') === '0'
+    if (!first) await pending
+    return route.fulfill({json:{items:[],source_total:first?15:5,checked_total:first?15:5,
+      matched_total:0,available_total:20,has_more:first}})
+  })
+  const secondPage = page.waitForRequest(req => new URL(req.url()).searchParams.get('page') === '1')
+  await page.goto(origin+'#feed')
+  await secondPage
+  assert.equal(await page.getByRole('heading',{name:'Нет вакансий по вашим фильтрам'}).count(),0)
+  await page.getByText('Ищем актуальные вакансии…').waitFor()
+  finish()
+  await page.getByRole('heading',{name:'Нет вакансий по вашим фильтрам'}).waitFor()
+  assert.match(await page.locator('.empty p').innerText(),/Всего по запросу: 20.*Проверено вакансий: 20 из 100.*Совпадений: 0/)
+})
+
 test('a stalled second page preserves the next card and resumes only on manual retry', async t => {
   const context = await browser.newContext({reducedMotion: 'reduce'})
   t.after(() => context.close())
@@ -203,7 +224,7 @@ test('a stalled second page preserves the next card and resumes only on manual r
     pages.push(index)
     if (index === 0) return route.fulfill({json: {items: [first, second], source_total: 50}})
     if (pages.length === 2) return // Keep page 1 pending until the client deadline.
-    return route.fulfill({json: {items: [first, third], source_total: 2}})
+    return route.fulfill({json: {items: [first, third], source_total: 2, has_more:false}})
   })
   const pending = page.waitForRequest(req => new URL(req.url()).searchParams.get('page') === '1')
   await page.goto(origin + '#feed', {waitUntil: 'domcontentloaded'})
@@ -229,7 +250,7 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     const calls = []
     await page.route('**/api/vacancies?**', route => {
       calls.push(new URL(route.request().url()).searchParams)
-      return route.fulfill({json: {items: [], source_total: 1, matched_total: 0}})
+      return route.fulfill({json: {items: [], source_total: 1, matched_total: 0, has_more:false}})
     })
     await page.goto(origin, {waitUntil: 'domcontentloaded'})
     await page.getByRole('heading', {name: 'Обновления'}).waitFor()
@@ -274,7 +295,7 @@ test('old searches, personal profile and decisions stay independent across reloa
   const queries = []
   await page.route('**/api/vacancies?**', route => {
     queries.push(Object.fromEntries(new URL(route.request().url()).searchParams))
-    return route.fulfill({json: {items: [first, second], source_total: 2}})
+    return route.fulfill({json: {items: [first, second], source_total: 2, has_more:false}})
   })
   await page.goto(origin, {waitUntil: 'domcontentloaded'})
   const legacy = {profession: 'инженер', skills: 'SQL', city: 'Москва', salary: 'от 90 000 ₽',
@@ -346,7 +367,7 @@ test('applying a city while another page is pending starts a new search at page 
   await page.route('**/api/vacancies?**', route => {
     const query = new URL(route.request().url()).searchParams
     requests.push([query.get('city'), query.get('page')])
-    if (query.get('city')) return route.fulfill({json: {items: [third], source_total: 1}})
+    if (query.get('city')) return route.fulfill({json: {items: [third], source_total: 1, has_more:false}})
     if (query.get('page') === '1') { stalled = route; return }
     return route.fulfill({json: {items: [first], source_total: 50}})
   })

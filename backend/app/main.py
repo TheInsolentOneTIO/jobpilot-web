@@ -268,15 +268,20 @@ def to_item(vacancy: dict[str, Any]) -> dict[str, Any]:
 
 
 def filter_vacancies(records: list[Any], profession: str, city: str, salary_min: int | None, work_format: str,
-                     filters: AdditionalFilters = AdditionalFilters()) -> list[dict[str, Any]]:
+                     filters: AdditionalFilters = AdditionalFilters(), check_limit: int | None = None
+                     ) -> tuple[list[dict[str, Any]], int]:
     items = []
+    checked = 0
     for entry in records:
         data = entry.get("vacancy") if isinstance(entry, dict) else None
         if not isinstance(data, dict) or not data.get("id"):
             continue
+        checked += 1
         if matches_profile(data, profession, city, salary_min, work_format, filters):
             items.append(to_item(data))
-    return items
+        if checked == check_limit:
+            break
+    return items, checked
 
 
 async def get_source_response(client: httpx.AsyncClient, url: str, *, params: dict[str, str | int] | None = None, retry: bool = False) -> httpx.Response:
@@ -310,22 +315,39 @@ async def get_source_response(client: httpx.AsyncClient, url: str, *, params: di
 
 
 async def fetch_trudvsem(client: httpx.AsyncClient, text: str, limit: int, offset: int, profession: str, city: str,
-                         salary_min: int | None, work_format: str, filters: AdditionalFilters = AdditionalFilters()
-                         ) -> tuple[list[dict[str, Any]], int, dict[str, str | int] | None]:
+                         salary_min: int | None, work_format: str, filters: AdditionalFilters = AdditionalFilters(),
+                         check_limit: int | None = None) -> dict[str, Any]:
+    def failed(status: int, message: str) -> dict:
+        return {"items": [], "source_total": 0, "checked_total": 0, "matched_total": 0,
+                "available_total": None, "has_more": None, "source_errors": [source_error("Работа России", status, message)]}
+
     try:
         response = await get_source_response(client, TRUDVSEM_URL, params={"text": text, "limit": limit, "offset": offset}, retry=True)
     except (TimeoutError, httpx.TimeoutException):
-        return [], 0, source_error("Работа России", 504, "Work Russia API request timed out")
+        return failed(504, "Work Russia API request timed out")
     except httpx.RequestError:
-        return [], 0, source_error("Работа России", 502, "Work Russia API is unavailable")
+        return failed(502, "Work Russia API is unavailable")
     if response.is_error:
-        return [], 0, source_error("Работа России", response.status_code, f"Work Russia API returned {response.status_code}")
+        return failed(response.status_code, f"Work Russia API returned {response.status_code}")
     try:
-        records = response.json().get("results", {}).get("vacancies", [])
-    except ValueError:
-        return [], 0, source_error("Работа России", 502, "Work Russia API returned invalid JSON")
-    records = records if isinstance(records, list) else []
-    return filter_vacancies(records, profession, city, salary_min, work_format, filters), len(records), None
+        payload = response.json()
+        meta = payload.get("meta") or {}
+        total = meta.get("total")
+        total = total if type(total) is int and total >= 0 else None
+        stride = meta.get("limit")
+        stride = stride if type(stride) is int and 0 < stride <= limit else limit
+        records = (payload.get("results") or {}).get("vacancies")
+        if records is None and total == 0:
+            records = []
+        if not isinstance(records, list):
+            raise ValueError("Missing vacancy list")
+    except (ValueError, AttributeError):
+        return failed(502, "Work Russia API returned invalid vacancy data")
+    items, checked = filter_vacancies(records, profession, city, salary_min, work_format, filters, check_limit)
+    # offset is the page index. A short page alone does not establish exhaustion.
+    has_more = None if total is None else offset * stride + len(records) < total
+    return {"items": items, "source_total": len(records), "checked_total": checked, "matched_total": len(items),
+            "available_total": total, "has_more": has_more, "source_errors": []}
 
 
 def source_client() -> httpx.AsyncClient:
@@ -368,6 +390,7 @@ async def vacancies(
     page: int = Query(default=0, ge=0),
     per_page: int = Query(default=20, ge=1, le=100),
     source_limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    check_limit: Annotated[int | None, Query(ge=1, le=100)] = None,
     experience: Experience = "any",
     education: Education = "any",
     employment: Employment = "any",
@@ -378,5 +401,5 @@ async def vacancies(
     filters = AdditionalFilters(experience=experience, education=education, employment=employment,
                                 schedule=schedule, include_region=include_region)
     async with source_client() as client:
-        items, source_total, error = await fetch_trudvsem(client, text, source_limit, page, profession, city, salary_min, work_format, filters)
-    return {"items": items[:per_page], "source_total": source_total, "matched_total": len(items), "source_errors": [error] if error else []}
+        result = await fetch_trudvsem(client, text, source_limit, page, profession, city, salary_min, work_format, filters, check_limit)
+    return {**result, "items": result["items"][:per_page]}

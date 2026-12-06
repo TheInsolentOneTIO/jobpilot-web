@@ -170,6 +170,28 @@ class ResumeTests(unittest.TestCase):
                 value = ai.parse_analysis(json.dumps(data), source).filters.experience
                 self.assertEqual(value.value if value else None, expected)
 
+    def test_total_work_tenure_overrides_raw_glm_filter_for_shorter_position(self):
+        for heading in ("Общий стаж работы: 2 года", "Мой суммарный стаж работы составляет 24 месяца",
+                        "Общий профессиональный опыт: 2 года коммерческой разработки"):
+            source = heading + "\nОпыт: 8 месяцев"
+            for raw in (None, {"value": "under_1", "evidence": "8 месяцев"}):
+                with self.subTest(source=source, raw=raw):
+                    data = result()
+                    data["filters"]["experience"] = raw
+                    with self.provider(lambda _: httpx.Response(200, json={"choices": [
+                        {"finish_reason": "stop", "message": {"content": json.dumps(data)}}]})):
+                        response = self.post("analyze", source.encode())
+                    self.assertEqual(response.status_code, 200)
+                    checked = response.json()["filters"]["experience"]
+                    self.assertEqual(checked["value"], "1_3")
+                    self.assertIn(checked["evidence"], source)
+
+    def test_numeric_tenure_with_description_is_not_lost(self):
+        for duration in ("2 года коммерческой разработки", "24 месяца работы", "1 год, 6 месяцев"):
+            with self.subTest(duration=duration):
+                checked = ai.parse_analysis(json.dumps(result()), "Опыт работы: " + duration)
+                self.assertEqual(checked.filters.experience.value, "1_3")
+
     def test_past_roles_residence_studies_and_salary_ceiling_are_not_minimums(self):
         source = ("Живу в Омске. Работал поваром. Учился 4 года.\n"
                   "Желаемая зарплата: до 90 тыс. рублей\nОбразование: высшее")
