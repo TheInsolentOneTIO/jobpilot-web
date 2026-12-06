@@ -18,7 +18,9 @@ for (const [width,height,scope] of [[375,667,'profile'],[390,844,'filters'],[144
     const page = await browser.newPage({viewport:{width,height},hasTouch:width<720,isMobile:width<720})
     t.after(()=>page.close())
     await page.route(/fonts\.(googleapis|gstatic)\.com/,route=>route.abort())
-    const text = 'Вымышленный профиль. Желаемый город: Абакан.'
+    const text = ['Вымышленный профиль', 'Город работы: Москва', 'Желаемая должность: Python-разработчик',
+      'Минимальная зарплата: 100 000 рублей', 'Опыт работы: 2 года',
+      'Направление подготовки: Информационные технологии', 'Навыки: SQL'].join('\n')
     let calls = 0
     await page.route('**/api/resume/extract',route=>{
       assert.equal(route.request().postData(),text)
@@ -28,7 +30,12 @@ for (const [width,height,scope] of [[375,667,'profile'],[390,844,'filters'],[144
       calls++
       assert.equal(route.request().postData(),text)
       assert.equal(route.request().headers()['x-fictional-consent'],'yes')
-      return route.fulfill({json:{profile:{name:'Тестовый пример',skills:'SQL'},filters:{city:{value:'Абакан',evidence:'Желаемый город: Абакан'}}}})
+      return route.fulfill({json:{profile:{name:'Тестовый пример',skills:'SQL',specialty:'Информационные технологии'},filters:{
+        city:{value:'Москва',evidence:'Город работы: Москва'},
+        profession:{value:'Python-разработчик',evidence:'Желаемая должность: Python-разработчик'},
+        salary:{value:100000,evidence:'Минимальная зарплата: 100 000 рублей'},
+        experience:{value:'1_3',evidence:'Опыт работы: 2 года'},
+      }}})
     })
     await page.goto(origin)
     await page.getByRole('button',{name:'Открыть профиль'}).click()
@@ -67,7 +74,8 @@ for (const [width,height,scope] of [[375,667,'profile'],[390,844,'filters'],[144
     const saved = await page.evaluate(()=>['jobpilot.personal-profile','jobpilot.profile'].map(k=>JSON.parse(localStorage.getItem(k))))
     assert.equal(saved[0]?.name,scope==='filters'?undefined:'Тестовый псевдоним')
     assert.ok(!saved[0]?.skills)
-    assert.equal(saved[1]?.city,scope==='profile'?undefined:'Абакан')
+    assert.equal(saved[0]?.specialty,scope==='filters'?undefined:'Информационные технологии')
+    assert.equal(saved[1]?.city,scope==='profile'?undefined:'Москва')
     await page.getByRole('button',{name:'Уведомления',exact:true}).click()
     await page.reload()
     await page.getByText('Резюме успешно проанализировано').waitFor()
@@ -78,6 +86,15 @@ for (const [width,height,scope] of [[375,667,'profile'],[390,844,'filters'],[144
     await page.getByRole('heading',{name:'Уведомлений пока нет'}).waitFor()
     const storage = await page.evaluate(()=>JSON.stringify({...localStorage}))
     assert.ok(!storage.includes('fictional-operator-password') && !storage.includes(text))
+    await page.route('**/api/vacancies?**', r=>r.fulfill({json:{items:[],source_total:0,matched_total:0}}))
+    const request = page.waitForRequest('**/api/vacancies?**')
+    await page.getByRole('button',{name:'Лента',exact:true}).click()
+    const params = new URL((await request).url()).searchParams
+    assert.equal(params.get('profession'),scope==='profile'?'':'Python-разработчик')
+    assert.equal(params.get('city'),scope==='profile'?'':'Москва')
+    assert.equal(params.get('salary_min'),scope==='profile'?null:'100000')
+    assert.equal(params.get('experience'),scope==='profile'?null:'1_3')
+    assert.equal(params.get('skills'),'')
   })
 }
 

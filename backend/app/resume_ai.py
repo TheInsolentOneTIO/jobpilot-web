@@ -15,6 +15,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from .resume_evidence import contextual_value, explicit_values, normalized
 from .resume_text import DOCX, FALLBACK, MAX_BYTES, MAX_CHARS, PDF, TXT, redact
 from .search_filters import Education, Employment, Experience, Schedule
 
@@ -46,6 +47,8 @@ class Suggestion(Strict, Generic[Value]):
 
 
 class Filters(Strict):
+    model_config = ConfigDict(validate_assignment=True)
+
     profession: Suggestion[Short] | None
     skills: Suggestion[Annotated[str, Field(min_length=1, max_length=200)]] | None
     city: Suggestion[Annotated[str, Field(min_length=1, max_length=100)]] | None
@@ -68,11 +71,20 @@ PROMPT = """Извлеки из вымышленного резюме тольк
 profile — сведения о человеке. Для строк profile копируй дословный фрагмент резюме.
 Если нужно несколько фрагментов (навыки, опыт), раздели их переводом строки.
 filters — необязательные предложения по подбору вакансий.
-Для каждого предложения приведи короткую дословную цитату evidence из текста.
-Для города и профессии бери только явно указанное желаемое место работы и желаемую должность,
-для зарплаты — явно желаемую сумму в рублях. Не переноси место проживания, прежние должности
-и прошлую зарплату в пожелания. Остальные рекомендации основывай на фактах или пожеланиях,
-не приписывай опыт в годах, уровень образования или условия без подтверждения. Вместо any верни null.
+Для каждого предложения приведи в evidence дословную цитату вместе с подписью или словами о намерении.
+Если сказано, какую работу ищет кандидат, заполни filters.profession желаемой должностью,
+filters.city желаемым городом работы, filters.salary нижней желаемой суммой в рублях (целое число).
+Например, «Минимальная зарплата: от 100 000 рублей» даёт value 100000. Верхний предел сам по себе не минимум.
+Не переноси место проживания, прошлые должности и прошлую зарплату в пожелания.
+Для profile.education укажи уровень образования, для profile.specialty отдельно скопируй
+явно названную специальность или направление подготовки. Не угадывай квалификацию по диплому.
+Список профессиональных навыков относится к profile.skills. Предлагай filters.skills, только если
+кандидат прямо указал ключевые слова для поиска вакансий.
+Для filters.experience цитируй общий трудовой опыт, включая число и единицы. Без опыта — no_experience,
+до года включительно — under_1, свыше года до трёх включительно — 1_3 (например, 2 года или 24 месяца),
+свыше трёх до пяти включительно — 3_5, более пяти — over_5. Не складывай пересекающиеся периоды,
+не считай возраст или длительность учёбы стажем. Остальные рекомендации основывай на фактах
+или пожеланиях. Вместо any верни null.
 Схема: """ + json.dumps(Analysis.model_json_schema(), ensure_ascii=False)
 
 
@@ -81,10 +93,10 @@ def parse_analysis(content: str, source: str) -> Analysis:
         raise ValueError("Invalid content")
     fenced = re.fullmatch(r"\s*([\x60]{3})(?:json)?\s*\n(.*?)\n\s*\1\s*", content, re.I | re.S)
     result = Analysis.model_validate_json(fenced.group(2) if fenced else content)
-    normalized_source = " ".join(source.casefold().split())
+    normalized_source = normalized(source)
     for field in Profile.model_fields:
         value = getattr(result.profile, field)
-        if isinstance(value, str) and not all(" ".join(line.casefold().split()) in normalized_source
+        if isinstance(value, str) and not all(normalized(line) in normalized_source
                                               for line in value.splitlines()):
             setattr(result.profile, field, None)
     age = result.profile.age
@@ -93,28 +105,25 @@ def parse_analysis(content: str, source: str) -> Analysis:
         source, re.I | re.M,
     ):
         result.profile.age = None
+    stated = explicit_values(source)
+    if stated.get("specialty"):
+        result.profile.specialty = stated["specialty"][0]
     for key in Filters.model_fields:
         suggestion = getattr(result.filters, key)
+        if key in stated:
+            fact = stated[key]
+            setattr(result.filters, key, {"value": fact[0], "evidence": fact[1]} if fact else None)
+            continue
         if suggestion is None:
             continue
-        valid = suggestion.evidence in source and suggestion.value != "any"
-        # A past role / home address alone is never evidence of a search preference.
-        if valid and key in {"city", "profession"}:
-            intent = (r"(?:желаемый город(?: работы)?|город поиска|ищу работу в|хочу работать в)"
-                      if key == "city" else r"(?:желаемая (?:профессия|должность)|целевая должность|ищу (?:вакансию|работу)|хочу работать)")
-            desired = re.search(intent + r"\s*[:—-]?\s*([^.;\n]+)", suggestion.evidence, re.I)
-            variants = {suggestion.value.casefold()}
-            if key == "city":
-                city = suggestion.value.casefold()
-                variants.add((city[:-1] if city.endswith("а") else city) + "е")
-            valid = bool(desired and any(re.search(r"\b" + re.escape(v) + r"\b", desired[1], re.I) for v in variants))
-        if valid and key == "salary":
-            evidence = suggestion.evidence.casefold()
-            amount = re.search(r"(\d[\d \u00a0]*)\s*(тыс\.?)?\s*(?:₽|руб|rub)", evidence)
-            valid = bool(re.search(r"жела|ожида|хочу|рассматриваю|зарплатные ожидания", evidence) and amount
-                         and int("".join(amount[1].split())) * (1000 if amount[2] else 1) == suggestion.value)
-        if not valid:
+        if normalized(suggestion.evidence) not in normalized_source or suggestion.value == "any":
             setattr(result.filters, key, None)
+        elif key in {"profession", "city", "salary", "experience", "skills"}:
+            value = contextual_value(key, suggestion, source)
+            if value is None:
+                setattr(result.filters, key, None)
+            else:
+                suggestion.value = value
     return result
 
 

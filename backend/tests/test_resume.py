@@ -101,7 +101,7 @@ class ResumeTests(unittest.TestCase):
         self.assertIsNone(checked.profile.name)
         self.assertEqual(checked.profile.experience, "Работал поваром")
         self.assertIsNone(checked.filters.city)
-        self.assertIsNone(checked.filters.profession)
+        self.assertEqual(checked.filters.profession.value, "аналитик")
         self.assertIsNone(checked.filters.education)
         self.assertEqual(checked.filters.salary.value, 80000)
         data["profile"]["age"] = 28
@@ -116,6 +116,115 @@ class ResumeTests(unittest.TestCase):
     def provider(self, handler):
         actual = httpx.AsyncClient
         return patch("app.resume_ai.httpx.AsyncClient", side_effect=lambda **kw: actual(transport=httpx.MockTransport(handler), **kw))
+
+    def test_search_preferences_from_short_quotes_or_missing_suggestions(self):
+        source = ("Желаемая должность: Python-разработчик\nГород работы: Москва\n"
+                  "Минимальная зарплата: 100 000 рублей\nОбщий опыт работы: 2 года\n"
+                  "Образование: высшее, направление подготовки: Информационные технологии\n"
+                  "Навыки: Python, SQL, Git")
+        data = result()
+        data["profile"].update(education="высшее", skills="Python, SQL, Git")
+        for key, value, evidence in [("profession", "Python-разработчик", "Python-разработчик"),
+                                     ("city", "Москва", "Москва"), ("salary", 100000, "100 000 рублей"),
+                                     ("experience", "under_1", "2 года"), ("skills", "Python, SQL, Git", "Навыки: Python, SQL, Git")]:
+            data["filters"][key] = {"value": value, "evidence": evidence}
+
+        def provider(req):
+            self.assertEqual(json.loads(req.content)["messages"][-1]["content"], source)
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(data)}}]})
+
+        for missing in [False, True]:
+            with self.subTest(missing=missing), self.provider(provider):
+                if missing:
+                    data["filters"] = result()["filters"]
+                response = self.post("analyze", source.encode())
+                self.assertEqual(response.status_code, 200)
+                output = response.json()
+                self.assertEqual(output["profile"]["specialty"], "Информационные технологии")
+                self.assertEqual(output["profile"]["education"], "высшее")
+                self.assertEqual(output["profile"]["skills"], "Python, SQL, Git")
+                actual = {k: v["value"] for k, v in output["filters"].items() if v}
+                self.assertEqual(actual, {"profession": "Python-разработчик", "salary": 100000,
+                                          "city": "Москва", "experience": "1_3"})
+
+    def test_other_grounded_recommendations_are_preserved(self):
+        source = ("Ищу работу. Высшее образование. Полная занятость. Гибкий график. "
+                  "Удалённая работа. Рассматриваю предложения по направлению «Продажи».")
+        data = result()
+        for key, value, quote in [("education", "higher", "Высшее образование"), ("employment", "full", "Полная занятость"),
+                                  ("schedule", "flexible", "Гибкий график"), ("format", "Удалённо", "Удалённая работа")]:
+            data["filters"][key] = {"value": value, "evidence": quote}
+        parsed = ai.parse_analysis(json.dumps(data), source)
+        self.assertEqual(parsed.filters.model_dump(), data["filters"])
+        self.assertIsNone(parsed.profile.specialty)
+
+    def test_experience_boundaries_and_ranges(self):
+        for duration, expected in [("без опыта", "no_experience"), ("9 месяцев", "under_1"),
+                                   ("1 год", "under_1"), ("1 год 2 месяца", "1_3"), ("24 месяца", "1_3"),
+                                   ("1–3 года", "1_3"), ("3 года", "1_3"), ("4 года", "3_5"),
+                                   ("5 лет", "3_5"), ("более 5 лет", "over_5"), ("2–4 года", None)]:
+            with self.subTest(duration=duration):
+                source = "Опыт работы: " + duration
+                data = result()
+                data["filters"]["experience"] = {"value": "under_1", "evidence": duration}
+                value = ai.parse_analysis(json.dumps(data), source).filters.experience
+                self.assertEqual(value.value if value else None, expected)
+
+    def test_past_roles_residence_studies_and_salary_ceiling_are_not_minimums(self):
+        source = ("Живу в Омске. Работал поваром. Учился 4 года.\n"
+                  "Желаемая зарплата: до 90 тыс. рублей\nОбразование: высшее")
+        data = result()
+        for key, value, quote in [("city", "Омск", "Живу в Омске"), ("profession", "повар", "Работал поваром"),
+                                  ("experience", "3_5", "Учился 4 года"), ("salary", 90000, "Желаемая зарплата: до 90 тыс. рублей")]:
+            data["filters"][key] = {"value": value, "evidence": quote}
+        parsed = ai.parse_analysis(json.dumps(data), source)
+        self.assertEqual(parsed.filters.model_dump(), result()["filters"])
+        self.assertIsNone(parsed.profile.specialty)
+
+    def test_search_section_and_separate_past_positions(self):
+        source = ("Пожелания к работе:\nДолжность: Инженер по качеству\nГород: Томск\n"
+                  "Зарплатные ожидания:\nот 85 тыс. рублей\nКлючевые слова для поиска: ISO\n"
+                  "Опыт работы:\nДолжность: Лаборант\nГород: Омск\n"
+                  "Образование: бакалавриат по направлению «Управление качеством»")
+        checked = ai.parse_analysis(json.dumps(result()), source)
+        self.assertEqual(checked.profile.specialty, "Управление качеством")
+        self.assertEqual(checked.filters.profession.value, "Инженер по качеству")
+        self.assertEqual(checked.filters.city.value, "Томск")
+        self.assertEqual(checked.filters.salary.value, 85000)
+        self.assertEqual(checked.filters.skills.value, "ISO")
+
+    def test_short_model_quote_from_prose_and_ambiguous_cities(self):
+        source = "Живу в Перми. Ищу работу в Москве. У меня 24 месяца опыта работы."
+        data = result()
+        data["filters"]["city"] = {"value": "Москва", "evidence": "Москве"}
+        data["filters"]["experience"] = {"value": "under_1", "evidence": "24 месяца"}
+        checked = ai.parse_analysis(json.dumps(data), source)
+        self.assertEqual(checked.filters.city.value, "Москва")
+        self.assertEqual(checked.filters.experience.value, "1_3")
+        data["filters"]["city"]["evidence"] = "Москва"
+        checked = ai.parse_analysis(json.dumps(data), "Желаемый город: Москва или Казань")
+        self.assertIsNone(checked.filters.city)
+
+    def test_preferences_in_prose_do_not_require_nominative_case_in_evidence(self):
+        source = ("Ищу вакансию Python-разработчика в Москве с зарплатой от 100 тыс. рублей. "
+                  "У меня два года опыта работы. На прошлой работе получал 70 тысяч рублей.")
+        data = result()
+        for key, value, quote in [("profession", "Python-разработчик", "Python-разработчика"),
+                                  ("city", "Москва", "в Москве"), ("salary", 100000, "100 тыс. рублей"),
+                                  ("experience", "under_1", "два года опыта работы")]:
+            data["filters"][key] = {"value": value, "evidence": quote}
+        parsed = ai.parse_analysis(json.dumps(data), source)
+        self.assertEqual({k: v["value"] for k, v in parsed.filters.model_dump().items() if v},
+                         {"profession": "Python-разработчик", "city": "Москва", "salary": 100000, "experience": "1_3"})
+
+    def test_total_experience_precedes_job_tenure_and_previous_office_city(self):
+        source = ("Общий опыт работы: 2 года\nОпыт работы:\nДолжность: Дизайнер\n"
+                  "Опыт: 8 месяцев\nГород работы: Самара")
+        data = result()
+        data["filters"]["city"] = {"value": "Самара", "evidence": "Город работы: Самара"}
+        parsed = ai.parse_analysis(json.dumps(data), source)
+        self.assertIsNone(parsed.filters.city)
+        self.assertEqual(parsed.filters.experience.value, "1_3")
 
     def test_provider_payload_redacted_and_fenced_json(self):
         def handler(req):
