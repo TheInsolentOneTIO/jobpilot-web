@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import UpdateJournal from './UpdateJournal'
 import './home-profile.css'
 
-export default function Home({ onFeed }) {
+export default function Home({ onFeed, onProfile }) {
   return (
     <section className="jp-home" aria-labelledby="home-title">
       <div className="home-lead">
@@ -21,6 +21,11 @@ export default function Home({ onFeed }) {
         </dl>
       </div>
 
+      <div className="home-ai">
+        <h2>Умное заполнение профиля</h2>
+        <p>В закрытом тесте можно разобрать вымышленное резюме, проверить данные и выбрать фильтры поиска. Результаты анализа и сохранения появятся в уведомлениях.</p>
+        <button onClick={onProfile}>Открыть профиль</button>
+      </div>
       <UpdateJournal/>
       <div className="home-notes">
         <h2>Планы развития</h2>

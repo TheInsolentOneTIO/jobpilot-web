@@ -6,6 +6,7 @@ import { createSearchProgress, searchPages } from './searchPages'
 import { logFeedDecision } from './feedDiagnostic'
 import VacancyDetails from './VacancyDetails'
 import Home from './Home'
+import Notifications, {useInbox} from './Notifications.jsx'
 import PersonalProfile from './PersonalProfile'
 import FilterDrawer from './FilterDrawer'
 import { activeFilterCount, filterParams, readFilters, saveFilters } from './filters'
@@ -47,6 +48,8 @@ function historyTags(conditions) {
 }
 
 function App() {
+  const inbox = useInbox()
+  const unread = inbox.items.filter(item => !item.read).length
   const [tab, setTab] = useState(currentTab)
   const [filters, setFilters] = useState(readFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -208,8 +211,8 @@ function App() {
   const displayedJob = outgoing || current
   const behind = outgoing ? upcoming.slice(0, 3) : upcoming.slice(1)
   const cardStyle = {transform: `translate3d(${motion.x}px, ${motion.y}px, 0) rotate(${Math.max(-12, Math.min(12, motion.x / 20))}deg)`}
-  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
-    {tab === 'home' && <Home onFeed={() => navigate('feed')}/>}
+  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
+    {tab === 'home' && <Home onFeed={() => navigate('feed')} onProfile={() => navigate('profile')}/>}
     {tab === 'feed' && <section className="feed">
       <header className="feed-header">
         <h1>Лента вакансий</h1>
@@ -275,16 +278,17 @@ function App() {
           </article>
         })}</div>}
     </section>}
-    {tab === 'notifications' && <section><header><div><em>Следите за лентой</em><h1>Уведомления</h1></div></header><Empty icon="bell" title="Уведомлений пока нет" text="Мы пока не отправляем уведомления о новых вакансиях."/></section>}
+    {tab === 'notifications' && <Notifications inbox={inbox}/>}
     {tab === 'responses' && <section><header><div><em>Контроль процесса</em><h1>Отклики</h1></div></header><Empty icon="send" title="Откликов пока нет" text="Выберите вакансии в понравившихся — здесь появится история ваших откликов."/></section>}
-    {tab === 'profile' && <PersonalProfile onClear={clearHistoryAndFavorites}/>}
-  </main><nav className="mobile" aria-label="Основная навигация"><Nav items={mobileNav} tab={tab} setTab={navigate} count={liked.length} mobile/></nav></div>
+    {tab === 'profile' && <PersonalProfile onClear={clearHistoryAndFavorites} apiUrl={API_URL} applyFilters={applyFilters} notify={inbox.notify}/>}
+  </main><nav className="mobile" aria-label="Основная навигация"><Nav items={mobileNav} tab={tab} setTab={navigate} count={liked.length} unread={unread} mobile/></nav></div>
 }
-function Nav({ items, tab, setTab, count, mobile }) {
+function Nav({ items, tab, setTab, count, unread, mobile }) {
   return items.map(([id, label, icon]) => <button key={id} aria-label={label}
     aria-current={tab === id ? 'page' : undefined} className={tab === id ? 'active' : ''}
     onClick={() => setTab(id)}><Icon name={icon}/><span>{mobile && id === 'liked' ? 'Избранное' : label}</span>
     {id === 'liked' && count > 0 && <b>{count}</b>}
+    {id === 'notifications' && unread > 0 && <b aria-label={unread + ' непрочитанных'}>{unread}</b>}
   </button>)
 }
 createRoot(document.getElementById('root')).render(<App />)

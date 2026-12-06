@@ -1,0 +1,31 @@
+.resume-assistant, .inbox li, .home-ai {
+  border: 1px solid #dbe2e9; border-radius: 12px; padding: 16px 20px; background: white;
+}
+.resume-assistant { margin: 0 0 18px; min-width: 0; overflow-wrap: anywhere; }
+.resume-assistant summary { cursor: pointer; font-weight: 750; color: #175e4c; }
+.resume-assistant p, .home-ai p { font-size: 14px; line-height: 1.5; color: #506176; }
+.resume-assistant fieldset, .resume-preview { display: grid; gap: 12px; min-width: 0; padding: 0; margin: 14px 0; border: none; }
+.resume-assistant legend { font-weight: 700; padding: 4px 0; }
+.resume-assistant label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+.resume-assistant :is(textarea, select, input:not([type=checkbox]):not([type=file])) {
+  width: 100%; min-width: 0; border: 1px solid #cdd7e1; border-radius: 7px; padding: 9px; font: inherit; background: white; color: inherit;
+}
+.resume-assistant textarea { resize: vertical; }
+.resume-assistant :is(button,summary):focus-visible, .inbox button:focus-visible { outline: 2px solid #117357; outline-offset: 2px; }
+.resume-assistant button, .inbox button, .home-ai button {
+  justify-self: start; min-height: 40px; border: 1px solid #bdd8ce; border-radius: 7px; padding: 8px 12px;
+  background: #eef8f4; color: #125b46; font-weight: 650;
+}
+.resume-assistant button:disabled { opacity: .55; cursor: default; }
+.resume-drop, .inbox-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.resume-drop { border: 1px dashed #b3c6c0; border-radius: 8px; padding: 12px; font-size: 13px; }
+.resume-assistant .resume-check { display: flex; gap: 8px; align-items: center; }
+.resume-check input { flex: none; accent-color: #117357; }
+.resume-assistant p:empty { display: none; }
+.resume-row { display: grid; gap: 4px; }
+.resume-row small, .inbox small { color: #506176; }
+.inbox ul { padding: 0; list-style: none; display: grid; gap: 8px; }
+.inbox-tools, .inbox .empty { margin-top: 16px; }
+.inbox li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inbox small { display: block; margin-top: 4px; }
+@media (max-width: 720px) { .resume-assistant { padding: 14px; } .resume-assistant textarea, .resume-assistant select { font-size: 16px; } }

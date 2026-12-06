@@ -1,16 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import './home-profile.css'
+import ResumeAssistant from './ResumeAssistant'
+import {mergeSearch, profileFields as fields, searchFields} from './resumeFields'
+import {readFilters} from './filters'
+import './resume.css'
 
 const storageKey = 'jobpilot.personal-profile'
-const fields = [
-  { name: 'name', label: 'Имя или псевдоним' },
-  { name: 'age', label: 'Возраст', type: 'number' },
-  { name: 'education', label: 'Образование' },
-  { name: 'specialty', label: 'Специальность' },
-  { name: 'experience', label: 'Опыт работы', multiline: true },
-  { name: 'skills', label: 'Навыки', multiline: true },
-  { name: 'about', label: 'О себе', multiline: true },
-]
 
 function readPersonalProfile() {
   let saved
@@ -24,7 +19,7 @@ function readPersonalProfile() {
   ]))
 }
 
-export default function PersonalProfile({ onClear }) {
+export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify }) {
   const [draft, setDraft] = useState(readPersonalProfile)
   const [notice, setNotice] = useState('')
   const timer = useRef()
@@ -34,7 +29,9 @@ export default function PersonalProfile({ onClear }) {
     event.preventDefault()
     window.clearTimeout(timer.current)
     try {
+      const previous = readPersonalProfile()
       localStorage.setItem(storageKey, JSON.stringify(draft))
+      if (fields.some(field => draft[field.name] !== previous[field.name])) notify('Профиль обновлён')
       setNotice('Профиль сохранён')
       timer.current = window.setTimeout(() => setNotice(''), 3000)
     } catch {
@@ -42,10 +39,44 @@ export default function PersonalProfile({ onClear }) {
     }
   }
 
+  function applyAnalysis({profile, filters}) {
+    const saved = readPersonalProfile()
+    const search = readFilters()
+    const next = mergeSearch(search, filters)
+    const changedProfile = Object.keys(profile).filter(key => saved[key] !== profile[key])
+    const changedSearch = searchFields.filter(({name, options}) => name in filters &&
+      (options && name !== 'format' ? search.advanced[name] : search[name]) !== filters[name])
+    if (profile.age && (!/^\d+$/.test(profile.age) || +profile.age < 1 || +profile.age > 120) ||
+        filters.salary && (!/^\d+$/.test(filters.salary) || +filters.salary < 1 || +filters.salary > 100000000)) {
+      window.alert('Проверьте возраст (1–120) и зарплату (1–100 000 000 ₽).'); return false
+    }
+    const labels = [
+      ...fields.filter(f => f.name in profile).map(f => 'Профиль — ' + f.label),
+      ...searchFields.filter(f => f.name in filters).map(f => 'Поиск — ' + f.label),
+    ]
+    if (!window.confirm('Сохранить выбранные значения? Заполненные поля из списка будут заменены.\n\n' + labels.join('\n'))) return false
+    const original = localStorage.getItem(storageKey)
+    try {
+      if (changedProfile.length) localStorage.setItem(storageKey, JSON.stringify({...saved, ...profile}))
+      if (changedSearch.length) applyFilters(next)
+    } catch {
+      if (changedProfile.length) {
+        if (original === null) localStorage.removeItem(storageKey)
+        else localStorage.setItem(storageKey, original)
+      }
+      setNotice('Не удалось сохранить изменения в браузере.'); return false
+    }
+    setDraft(current => ({...current, ...profile}))
+    if (changedProfile.length) notify('Профиль обновлён')
+    if (changedSearch.length) notify('Рекомендованные фильтры применены')
+    return true
+  }
+
   return (
     <section className="jp-personal" aria-labelledby="personal-title">
       <h1 id="personal-title">Личный профиль</h1>
       <p className="personal-intro">Заполните только те поля, которые хотите. Данные хранятся в этом браузере и не влияют на поиск вакансий.</p>
+      <ResumeAssistant apiUrl={apiUrl} onApply={applyAnalysis} notify={notify}/>
       <form className="personal-form" onSubmit={save}>
         {fields.map(({ name, label, type = 'text', multiline }) => {
           const props = {

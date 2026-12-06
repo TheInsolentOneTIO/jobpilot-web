@@ -14,10 +14,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Path as ApiPath, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from .network_diagnostic import run_diagnostic
+from .resume_ai import router as resume_router
 from .search_filters import AdditionalFilters, Education, Employment, Experience, Schedule, format_matches
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 app = FastAPI(title="JobPilot Web API")
+app.include_router(resume_router)
 TRUDVSEM_URL = "https://opendata.trudvsem.ru/api/v1/vacancies"
 TRUDVSEM_HOST = urlsplit(TRUDVSEM_URL).hostname or "unknown"
 TRUDVSEM_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=5.0)
@@ -51,8 +53,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
     allow_credentials=False,
-    allow_methods=["GET"],
-    allow_headers=[],
+    allow_methods=["GET", "POST"],
+    allow_headers=["X-Test-Token", "X-Fictional-Consent"],
 )
 
 

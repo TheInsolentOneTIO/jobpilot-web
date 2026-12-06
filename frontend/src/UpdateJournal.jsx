@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {collectUpdates} from './updateNotes.js'
 
-const updates = collectUpdates(import.meta.glob('./updates/*.md', {
+export const updates = collectUpdates(import.meta.glob('./updates/*.md', {
   query: '?raw', import: 'default', eager: true,
 }))
 
