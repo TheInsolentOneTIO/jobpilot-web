@@ -20,7 +20,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("/api/internal/source-diagnostic", self.client.get("/openapi.json").json()["paths"])
 
     def test_authenticated_diagnostic_and_rate_limit(self):
-        with patch.dict("os.environ", {"SOURCE_DIAGNOSTIC_SECRET": "test-secret"}), patch.object(main, "run_diagnostic", new=AsyncMock(return_value={"results": []})) as run:
+        with patch.dict("os.environ", {"SOURCE_DIAGNOSTIC_SECRET": "test-secret", "VACANCY_SOURCE":"api"}), patch.object(main, "run_diagnostic", new=AsyncMock(return_value={"results": []})) as run:
             response = self.client.post("/api/internal/source-diagnostic", headers={"X-Diagnostic-Secret": "test-secret"})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["cache-control"], "no-store")

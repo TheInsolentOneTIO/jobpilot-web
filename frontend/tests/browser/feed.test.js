@@ -25,6 +25,34 @@ const second = {id: '3', title: 'Вторая вакансия', source: first.s
 const third = {...second, id: '4', title: 'Третья вакансия', url: 'https://example.org/4',
   work_conditions: {schedule: 'Гибкий график'}}
 
+test('a SQLite snapshot keeps its date and cannot restore cards from the API cache', async t => {
+  const page = await browser.newPage()
+  t.after(()=>page.close())
+  const snapshot = {mode:'sqlite',regions:['Москва','Московская область'],updated_at:Date.UTC(2020,0,1)}
+  let local = false
+  let pending
+  await page.route('**/api/vacancy-source', r=>r.fulfill({json:local ? snapshot : {mode:'api'}}))
+  await page.route('**/api/vacancies?**', r=>{
+    if (local) { pending=r; return }
+    return r.fulfill({json:{items:[first],source_total:1,has_more:false}})
+  })
+  await page.goto(origin+'#feed')
+  await page.getByRole('heading',{name:first.title}).waitFor()
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  local = true
+  await page.getByRole('button',{name:'Лента',exact:true}).click()
+  await page.getByText(/Локальная база.*2020/).waitFor()
+  assert.equal(await page.locator('.card').count(),0)
+  await pending.fulfill({json:{items:[second],source_total:1,has_more:false,snapshot,
+    updated_at:snapshot.updated_at,data_origin:'sqlite'}})
+  await page.getByRole('heading',{name:second.title}).waitFor()
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  await page.getByRole('button',{name:'Лента',exact:true}).click()
+  await page.getByText(/Из кеша.*2020/).waitFor()
+  assert.equal(await page.locator('.card h2').textContent(),second.title)
+  await pending.fulfill({status:503})
+})
+
 test('mobile research opt-in, enriched decision, revisions, independent JSONL and erase',async t=>{
   const page=await browser.newPage({viewport:{width:375,height:667},hasTouch:true,reducedMotion:'reduce'})
   t.after(()=>page.close())
@@ -87,6 +115,86 @@ async function touchSwipe(page, card) {
   await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
   await session.detach()
 }
+
+test('mobile feed renders cached unseen cards, keeps a drag during refresh and records one impression', async t => {
+  const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
+  t.after(()=>page.close())
+  await page.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.abort())
+  await page.addInitScript(()=>localStorage.setItem('jobpilot.research',JSON.stringify({participant:'cache-test',enabled:true})))
+  let pending
+  let online = true
+  const updated = Date.now() - 20 * 60 * 1000
+  await page.route('**/api/vacancies?**', route=>{
+    if (!online) {pending = route; return}
+    return route.fulfill({json:{items:[first,second,third],source_total:3,has_more:false,data_origin:'fresh',updated_at:updated}})
+  })
+  await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
+  const heading = page.locator('.card h2')
+  const research = () => page.evaluate(async()=> (await import('/src/research.js')).events())
+  await page.getByRole('heading',{name:first.title,exact:true}).waitFor()
+  assert.equal(await page.getByText('Из кеша',{exact:false}).count(),0)
+  await page.getByRole('button',{name:'Пропустить',exact:true}).click()
+  await page.getByRole('heading',{name:second.title,exact:true}).waitFor()
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  online = false
+  const cachedTimings = []
+  for (let i=0; i<3; i++) {
+    await page.evaluate(()=>{
+      window.cacheStart=performance.now()
+      location.hash='feed'
+    })
+    await page.waitForFunction(()=>document.querySelector('.feed-cache-note')?.textContent.includes('Из кеша'))
+    cachedTimings.push(await page.evaluate(()=>performance.now()-window.cacheStart))
+    assert.equal(await heading.textContent(),second.title)
+    if (i < 2) await page.getByRole('button',{name:'Главная',exact:true}).click()
+  }
+  console.log('cache card visible ms:',cachedTimings.map(x=>Math.round(x)).join(', '))
+  await page.getByText('Источник вакансий отвечает дольше обычного',{exact:true}).waitFor({timeout:6000})
+  const before=(await research()).filter(row=>row.type==='impression' && row.vacancy_id===second.id).length
+  const box=await page.locator('.card').boundingBox()
+  await page.mouse.move(box.x+box.width/2,box.y+22)
+  await page.mouse.down()
+  await page.mouse.move(box.x+box.width/2-28,box.y+22,{steps:3})
+  await page.locator('.card.dragging').waitFor()
+  await pending.fulfill({json:{items:[{...second,title:'Новое название'},third,first],source_total:3,has_more:false,data_origin:'fresh',updated_at:Date.now()}})
+  await page.getByText('Источник вакансий отвечает дольше обычного',{exact:true}).waitFor({state:'hidden'})
+  assert.equal(await heading.textContent(),second.title)
+  assert.equal(await page.locator('.card.dragging').count(),1)
+  assert.equal((await research()).filter(row=>row.type==='impression' && row.vacancy_id===second.id).length,before)
+  await page.mouse.move(box.x+box.width/2-100,box.y+22,{steps:3})
+  await page.mouse.up()
+  await page.getByRole('heading',{name:third.title,exact:true}).waitFor()
+  await page.waitForFunction(async id=>{
+    const {events}=await import('/src/research.js')
+    return (await events()).some(row=>row.type==='skip' && row.vacancy_id===id)
+  },second.id)
+  assert.ok((await research()).some(row=>row.type==='skip' && row.vacancy_id===second.id && row.data_origin==='cache'))
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  const offlineRequest=page.waitForRequest('**/api/vacancies?**')
+  await page.getByRole('button',{name:'Лента',exact:true}).click()
+  await offlineRequest
+  await page.getByRole('heading',{name:third.title,exact:true}).waitFor()
+  await pending.fulfill({status:504})
+  await page.getByRole('button',{name:'Повторить загрузку'}).waitFor()
+  assert.equal(await heading.textContent(),third.title)
+
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  await page.evaluate(()=>localStorage.setItem('jobpilot.profile',JSON.stringify({city:'Томск'})))
+  await page.reload({waitUntil:'domcontentloaded'})
+  const filtered=page.waitForRequest(req=>new URL(req.url()).searchParams.get('city')==='Томск')
+  await page.getByRole('button',{name:'Лента',exact:true}).click()
+  await filtered
+  await page.getByText('Ищем актуальные вакансии…').waitFor()
+  assert.equal(await heading.count(),0)
+  await pending.fulfill({status:504})
+  await page.getByRole('button',{name:'Повторить загрузку'}).waitFor()
+
+  await page.evaluate(()=>localStorage.removeItem('jobpilot.profile'))
+  await page.clock.setFixedTime(Date.now()+25*60*60*1000)
+  await page.reload({waitUntil:'domcontentloaded'})
+  await page.getByText('Ищем актуальные вакансии…').waitFor()
+  assert.equal(await heading.count(),0)
+})
 
 for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
   test(`disclosure, stack and decisions at ${width}px`, async t => {
@@ -247,6 +355,7 @@ test('a stalled detail request with no list fields leaves the original link and 
 test('the feed waits for the final page and explains an exhausted search below target depth', async t => {
   const page = await browser.newPage({viewport:{width:390,height:844}})
   t.after(()=>page.close())
+  await page.route(/fonts\.(googleapis|gstatic)\.com/,route=>route.abort())
   let finish
   const pending = new Promise(resolve => { finish = resolve })
   await page.route('**/api/vacancies?**', async route => {
@@ -256,10 +365,10 @@ test('the feed waits for the final page and explains an exhausted search below t
       matched_total:0,available_total:20,has_more:first}})
   })
   const secondPage = page.waitForRequest(req => new URL(req.url()).searchParams.get('page') === '1')
-  await page.goto(origin+'#feed')
+  await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
   await secondPage
   assert.equal(await page.getByRole('heading',{name:'Нет вакансий по вашим фильтрам'}).count(),0)
-  await page.getByText('Ищем актуальные вакансии…').waitFor()
+  await page.locator('.loading-state').waitFor()
   finish()
   await page.getByRole('heading',{name:'Нет вакансий по вашим фильтрам'}).waitFor()
   assert.match(await page.locator('.empty p').innerText(),/Всего по запросу: 20.*Проверено вакансий: 20 из 100.*Совпадений: 0/)

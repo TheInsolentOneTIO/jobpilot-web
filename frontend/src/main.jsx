@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {appendEvent, impression} from './research'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react'
-import { claimDecision, collapseConsecutive, isViewed, migrateViewed, swipeDecision, uniqueUnseen } from './vacancyIdentity'
+import { claimDecision, collapseConsecutive, isViewed, migrateViewed, swipeDecision, uniqueUnseen, vacancyKeys } from './vacancyIdentity'
+import {cachedCards, feedCacheKey, readFeedCache, saveFeedPage, sourceCacheKey} from './feedCache'
 import { createSearchProgress, searchPages } from './searchPages'
 import { logFeedDecision } from './feedDiagnostic'
 import VacancyDetails from './VacancyDetails'
@@ -75,6 +76,8 @@ function App() {
   }
   const [liked, setLiked] = useState(() => stored(LIKED_KEY, [])), [seen, setSeen] = useState(() => stored(SEEN_KEY, [])), [history, setHistory] = useState(() => stored(HISTORY_KEY, [])), [selected, setSelected] = useState([])
   const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState(createSearchProgress)
+  const [slow, setSlow] = useState(false)
+  const [snapshot, setSnapshot] = useState(null)
   const searchRun = useRef(null)
   const loadedTags = useRef(null)
   const activeImpression = useRef(null)
@@ -121,15 +124,60 @@ function App() {
     activeImpression.current = null
     searchRun.current = null
     setStats(createSearchProgress())
+    setSnapshot(null)
     setIndex(0)
     setJobs([])
     if (!filters.apiEnabled) { setStatus('disabled'); return }
     // Keep bundle boundaries stable while decisions are made on pages already shown.
+    const params = Object.fromEntries(filterParams(filters))
     searchRun.current = {
-      params: Object.fromEntries(filterParams(filters)), depth: filters.searchDepth, progress: createSearchProgress(),
+      params, depth: filters.searchDepth, progress: createSearchProgress(),
       initiallySeen: new Set(seenRef.current), initiallyLiked: likedRef.current,
+      key:feedCacheKey(API_URL, params, filters.searchDepth), cachedPages:[], fallback:[],
     }
+    const run = searchRun.current
+    const sourceKey = 'prefora.lastVacancySource:' + API_URL
+    const hintController = new AbortController()
+    run.hintController = hintController
+    async function restoreCache() {
+      let info
+      try {
+        const signal = AbortSignal.any([hintController.signal, AbortSignal.timeout(1000)])
+        const response = await fetch(API_URL + '/api/vacancy-source', {signal, cache:'no-store'})
+        if (!response.ok) throw new Error()
+        info = await response.json()
+      } catch {
+        info = stored(sourceKey, null)
+      }
+      if (searchRun.current !== run || run.progress.nextPage) return
+      setSnapshot(info?.mode === 'sqlite' ? info : null)
+      const cacheKey = sourceCacheKey(run.key, info)
+      const pages = await readFeedCache(cacheKey)
+      if (searchRun.current !== run || run.progress.done) return
+      if (run.pageKey && run.pageKey !== cacheKey) return
+      run.restoredKey = cacheKey
+      run.cachedPages = pages
+      publishCards(run)
+    }
+    void restoreCache().catch(()=>{})
     void resumeSearch()
+  }
+  function publishCards(run, keepCurrent = true) {
+    const {progress} = run
+    const saved = progress.done ? [] : run.cachedPages.slice(progress.nextPage).flatMap(page=>page ? cachedCards(page) : [])
+    const available = uniqueUnseen([...progress.items, ...run.fallback, ...saved], run.initiallySeen, run.initiallyLiked)
+    const next = collapseConsecutive(available)
+    setJobs(previous => {
+      const front = previous.find(job=>!isViewed(seenRef.current,job))
+      if (!front || !keepCurrent) return next
+      // Keep the visible card's fields and origin stable, even during a swipe.
+      const keys = new Set(vacancyKeys(front))
+      const replacement = next.find(job=>vacancyKeys(job).some(key=>keys.has(key)))
+      for (const key of replacement ? vacancyKeys(replacement) : []) keys.add(key)
+      const pinned = replacement ? {...front, members:replacement.members,
+        alternatives:replacement.alternatives} : front
+      return [pinned, ...next.filter(job=>!vacancyKeys(job).some(key=>keys.has(key)))]
+    })
   }
   async function resumeSearch() {
     const run = searchRun.current
@@ -139,27 +187,51 @@ function App() {
     const requestId = ++requestSequence.current
     setStatus('ready')
     setLoading(true)
+    setSlow(false)
+    let slowTimer
     try {
       const result = await searchPages(API_URL, run.params, run.depth, controller.signal, fetch, {
         progress: run.progress,
-        onPage(progress) {
+        onRequest() {
+          clearTimeout(slowTimer)
+          setSlow(false)
+          slowTimer = setTimeout(()=>{ if (!controller.signal.aborted) setSlow(true) },3000)
+        },
+        onFallback(page) {
           if (requestId !== requestSequence.current) return
-          const available = uniqueUnseen(progress.items, run.initiallySeen, run.initiallyLiked)
+          run.fallback = cachedCards(page)
+          publishCards(run)
+        },
+        onPage(progress, page) {
+          if (requestId !== requestSequence.current) return
+          run.fallback = []
+          run.pageKey = sourceCacheKey(run.key,page.snapshot)
+          const sameSource = !run.restoredKey || run.restoredKey === run.pageKey
+          if (!sameSource) {
+            run.cachedPages = []
+            run.restoredKey = null
+          }
+          setSnapshot(page.snapshot ?? null)
+          try { localStorage.setItem('prefora.lastVacancySource:' + API_URL, JSON.stringify(page.snapshot ?? {mode:'api'})) }
+          catch { /* The current search still works when browser storage is full. */ }
           setStats({...progress})
-          setJobs(collapseConsecutive(available))
+          publishCards(run, sameSource)
+          void saveFeedPage(run.pageKey, progress.nextPage-1, page, progress.done).catch(()=>{})
         },
       })
       if (requestId === requestSequence.current && result.failedPage !== null) setStatus('source-error')
     } catch {
       if (!controller.signal.aborted && requestId === requestSequence.current) setStatus('source-error')
     } finally {
+      clearTimeout(slowTimer)
       if (requestController.current === controller) {
         requestController.current = null
         setLoading(false)
+        setSlow(false)
       }
     }
   }
-  useEffect(() => { if (tab !== 'feed') return; load(); return () => { searchRun.current = null; activeImpression.current = null; requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
+  useEffect(() => { if (tab !== 'feed') return; load(); return () => { searchRun.current?.hintController?.abort(); searchRun.current = null; activeImpression.current = null; requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
   useEffect(() => { if (reloadAfterClear.current) { reloadAfterClear.current = false; if (tab === 'feed') load() } }, [liked, seen, history])
   function decide(like) {
     if (!current) return
@@ -257,8 +329,9 @@ function App() {
         </div>
       </header>
       <div className="feed-stage">
+        {snapshot && <p className="feed-cache-note">Локальная база · {snapshot.regions.join(', ')} · {snapshot.updated_at ? 'Данные на ' + new Date(snapshot.updated_at).toLocaleDateString('ru-RU') : 'Дата выгрузки неизвестна'}</p>}
         {status === 'disabled' && <div className="state"><b>API отключён</b><span>Чтобы загрузить вакансии, включите источник «Работа России» в фильтрах.</span></div>}
-        {loading && !displayedJob && <div className="state loading-state" role="status"><span className="loading-star" aria-hidden="true">✦</span><span>Ищем актуальные вакансии…</span></div>}
+        {loading && !displayedJob && <div className="state loading-state" role="status"><span className="loading-star" aria-hidden="true">✦</span><span>{slow ? 'Источник вакансий отвечает дольше обычного' : 'Ищем актуальные вакансии…'}</span></div>}
         {status === 'source-error' && <div className="source-error feed-load-error">
           <span role="status">{stats.checkedTotal > 0 ? `Часть вакансий не загрузилась. Проверено: ${stats.checkedTotal} из ${filters.searchDepth}.` : 'Не удалось загрузить вакансии.'}</span>
           <button type="button" onClick={resumeSearch}>Повторить загрузку</button>
@@ -269,6 +342,9 @@ function App() {
           <article key={displayedJob.id} className={`card${motion.dragging ? ' dragging' : ''}${motion.exiting ? ' exiting' : ''}`} style={cardStyle} aria-labelledby="vacancy-title" tabIndex={0}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}>
             <h2 id="vacancy-title">{displayedJob.title}</h2>
+            {displayedJob.data_updated_at && <p className="feed-cache-note">
+              {displayedJob.data_origin === 'cache' ? 'Из кеша · ' : ''}Обновлено {new Date(displayedJob.data_updated_at).toLocaleString('ru-RU')}
+            </p>}
             <p className={displayedJob.salary_from || displayedJob.salary_to ? 'card-salary' : 'card-salary unspecified'}>{salary(displayedJob)}</p>
             <dl className="card-facts">
               <div><dt>Работодатель</dt><dd>{displayedJob.company || 'Компания не указана'}</dd></div>
@@ -281,7 +357,7 @@ function App() {
             </details>}
           </article>
         </div>}
-        {loading && displayedJob && <p className="feed-loading-more" role="status">Загружаем ещё вакансии…</p>}
+        {loading && displayedJob && <p className="feed-loading-more" role="status">{slow ? 'Источник вакансий отвечает дольше обычного' : 'Загружаем ещё вакансии…'}</p>}
         {!loading && stats.done && status === 'ready' && !displayedJob && (stats.matchedTotal === 0
           ? <Empty icon="feed" title="Нет вакансий по вашим фильтрам" text={searchSummary + ' Измените условия в панели «Фильтры».'}/>
           : <Empty icon="feed" title="Все найденные вакансии просмотрены" text={searchSummary + ' Измените фильтры или сбросьте историю просмотра.'}/>

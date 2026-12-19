@@ -16,6 +16,7 @@ UTF-8, один объект JSON на строку, в порядке доба�
 | vacancy_id, vacancy.source | ID основной вакансии и площадка |
 | type | impression — показ, like — лайк, skip — пропуск, details_open — раскрытие подробностей, restore — перенос из истории в избранное, remove — удаление из избранного |
 | surface | feed, history или favorites — экран действия |
+| data_origin | fresh — ответ внешнего API, sqlite — локальная выгрузка, cache — серверный или браузерный кеш, null — происхождение неизвестно. Метка относится к первоначальному показу и сохраняется при фоновом обновлении |
 | position, filters, search_depth | Номер показанной карточки в текущей ленте с единицы, активные параметры запроса, выбранная глубина поиска. Фильтры используют ключи profession, skills, city, salary_min, work_format, experience, education, employment, schedule, include_region. При заданной профессии поисковый запрос строится по профессии |
 | vacancy | Снимок признаков на момент события |
 

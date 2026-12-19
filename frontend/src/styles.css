@@ -294,6 +294,7 @@
   font-weight: 700;
 }
 .feed-loading-more { margin: 0; color: var(--feed-muted); font-size: 13px; }
+.feed .feed-cache-note { margin: 4px 0 0; color: var(--feed-muted); font-size: 12px; }
 @media (hover: hover) {
   .feed-refresh:hover:enabled { background: #e9eef3; color: #192a41; }
   .card a:hover { text-decoration: underline; text-underline-offset: 3px; }

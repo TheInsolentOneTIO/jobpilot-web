@@ -110,6 +110,25 @@ test('first-page timeout stops the search and a manual retry starts at page zero
   assert.deepEqual(progress.items.map(({id}) => id), ['first'])
 })
 
+test('server fallback is shown without marking an unsuccessful page as fetched', async () => {
+  const progress = createSearchProgress()
+  const fallback = []
+  let attempt = 0
+  const item = vacancy('cached')
+  const fetcher = async url => {
+    assert.equal(pageOf(url), 0)
+    if (++attempt > 1) return ok([item], 1)
+    return new Response(JSON.stringify({items:[item],source_total:1,data_origin:'cache',updated_at:123,
+      source_errors:[{status:504}]}))
+  }
+  const run = () => searchPages('https://api.example',{},100,null,fetcher,{progress,onFallback:page=>fallback.push(page)})
+  assert.equal((await run()).failedPage,0)
+  assert.equal(progress.nextPage,0)
+  assert.equal(fallback[0].updated_at,123)
+  assert.equal((await run()).failedPage,null)
+  assert.equal(progress.items[0].data_origin,'fresh')
+})
+
 test('later timeout retains cards and resumes at the failed page without repeating a swipe', async () => {
   const calls = []
   const progress = createSearchProgress()

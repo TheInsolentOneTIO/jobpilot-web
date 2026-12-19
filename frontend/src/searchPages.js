@@ -10,6 +10,7 @@ export function createSearchProgress() {
 // Keep the same upstream limit throughout the search: offset is a page number.
 export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch, {
   progress = createSearchProgress(), onPage = () => {},
+  onFallback = () => {}, onRequest = () => {},
 } = {}) {
   const target = Math.min(MAX_DEPTH, Math.max(PAGE_SIZE, Number(depth) || 100))
   const emptyPageLimit = Math.max(3, Math.ceil(target / PAGE_SIZE))
@@ -22,6 +23,7 @@ export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch
     const remaining = target - progress.checkedTotal
     if (remaining < PAGE_SIZE) query.set('check_limit', String(remaining))
     let data
+    onRequest()
     try {
       data = await fetchSourceJson(`${apiUrl}/api/vacancies?${query}`, signal, fetcher)
     } catch (error) {
@@ -30,6 +32,7 @@ export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch
     }
     signal?.throwIfAborted()
     if (data?.source_errors?.length || !Array.isArray(data?.items)) {
+      if (data?.data_origin === 'cache' && Array.isArray(data.items)) onFallback(data)
       return {failedPage: progress.nextPage}
     }
 
@@ -41,7 +44,8 @@ export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch
     if (emptyPages >= emptyPageLimit && (data.has_more === true || data.has_more == null && sourceCount > 0)) {
       return {failedPage: progress.nextPage}
     }
-    progress.items.push(...data.items)
+    progress.items.push(...data.items.map(job=>({...job, data_origin:data.data_origin ?? 'fresh',
+      data_updated_at:data.snapshot ? data.updated_at : data.updated_at ?? Date.now()})))
     progress.sourceTotal += sourceCount
     progress.checkedTotal += checked
     progress.matchedTotal += data.matched_total ?? data.items.length
@@ -50,7 +54,7 @@ export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch
     // Filtered items can be empty even if more source records exist.
     progress.exhausted = data.has_more === false || (data.has_more == null && sourceCount === 0)
     progress.done = progress.exhausted || progress.checkedTotal >= target
-    onPage(progress)
+    onPage(progress, data)
   }
   return {failedPage: null}
 }

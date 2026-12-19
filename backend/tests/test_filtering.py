@@ -25,6 +25,7 @@ def vacancy(*, vacancy_id="1", title="Python developer", region="Москва", 
     }
 
 
+@patch.dict("os.environ", VACANCY_SOURCE="api")
 class ProfileFilteringTests(unittest.TestCase):
     def test_page_metadata_is_independent_of_strict_filters_and_local_check_limit(self):
         valid = {**vacancy(), "requirement": {"experience": 2, "education": "Высшее"}}

@@ -13,6 +13,7 @@ def workplace(region, code, *locations):
             "addresses": {"address": [{"location": location} for location in locations]}}
 
 
+@patch.dict("os.environ", VACANCY_SOURCE="api")
 class SearchFilterTests(unittest.TestCase):
     def test_numerical_experience_and_interval_boundaries(self):
         cases = [

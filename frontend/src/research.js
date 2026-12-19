@@ -44,7 +44,7 @@ export function impression(job,params,depth,position) {
   if (!enabled || !participant) return null
   const filters = Object.fromEntries(Object.entries(params).filter(([,v])=>v && v!=='any').map(([k,v])=>[k,clean(v)]))
   return {participant_id:participant,impression_id:crypto.randomUUID(),vacancy_id:job.id,filters,
-    search_depth:depth,position,surface:'feed'}
+    search_depth:depth,position,surface:'feed',data_origin:job.data_origin ?? null}
 }
 export async function appendEvent(type,job,context,conditions) {
   const config = settings()
@@ -63,7 +63,7 @@ export async function appendEvent(type,job,context,conditions) {
       const previous = lookup.result?.value
       const ctx = {participant_id:config.participant,vacancy_id:job.id,impression_id:previous?.impression_id ?? crypto.randomUUID(),
         position:previous?.position ?? null,filters:previous?.filters ?? null,search_depth:previous?.search_depth ?? null,
-        surface:type==='restore'?'history':'favorites'}
+        surface:type==='restore'?'history':'favorites',data_origin:previous?.data_origin ?? job.data_origin ?? null}
       if (!previous) add('impression',ctx,snapshot(job))
       add(type,ctx,previous?.vacancy ?? snapshot(job))
     }
@@ -88,7 +88,7 @@ export async function clearResearch() {
 export function legacyRows(history) {
   return history.filter(row=>row.job?.id).map(row=>({schema_version:1,origin:'legacy_history',
     participant_id:null,vacancy_id:row.job.id,time:row.viewedAt ?? null,
-    reaction:row.reaction,impression_id:null,position:null,filters:null,vacancy:snapshot(row.job)}))
+    reaction:row.reaction,impression_id:null,position:null,filters:null,data_origin:row.job.data_origin ?? null,vacancy:snapshot(row.job)}))
 }
 export function downloadRows(name,rows) {
   const url = URL.createObjectURL(new Blob(rows.map(row=>JSON.stringify(row)+'\n'),{type:'application/x-ndjson;charset=utf-8'}))
