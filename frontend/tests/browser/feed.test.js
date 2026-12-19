@@ -311,7 +311,7 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     await page.getByRole('heading', {name:'Поиск вакансий с Prefora Job'}).waitFor()
     assert.equal(calls.length, 0)
     const nav = page.locator(width < 720 ? '.mobile' : 'aside')
-    assert.deepEqual(await nav.getByRole('button').allTextContents(),
+    assert.deepEqual(await nav.locator(':scope > button').allTextContents(),
       ['Главная', 'Лента', width < 720 ? 'Избранное' : 'Понравившиеся', 'История', 'Уведомления', 'Профиль'])
     await page.getByRole('button', {name: 'Перейти к ленте'}).click()
     await page.getByText('Нет вакансий по вашим фильтрам').waitFor()
@@ -412,6 +412,39 @@ test('old searches, personal profile and decisions stay independent across reloa
     JSON.parse(localStorage.getItem('jobpilot.history')).length,
   ]), ['Редко', '22', 1, 1])
 })
+
+for (const width of [375, 1440]) {
+  test(`Prefora product switcher and empty sections at ${width}px`, async t => {
+    const page = await browser.newPage({viewport: {width, height: 800}})
+    t.after(() => page.close())
+    await page.goto(origin, {waitUntil:'domcontentloaded'})
+    const job = page.getByRole('button', {name:'Prefora Job', exact:true})
+    await job.click()
+    await page.keyboard.press('Escape')
+    assert.equal(await job.getAttribute('aria-expanded'),'false')
+    await job.click()
+    await page.getByRole('link', {name:'Prefora AI', exact:true}).click()
+    const ai = page.getByRole('button', {name:'Prefora AI', exact:true})
+    await ai.waitFor()
+    assert.equal(await page.title(),'Prefora AI')
+    assert.equal(await page.locator('main, .mobile').count(),0)
+    assert.equal(await page.getByRole('button').count(),1)
+    const color = locator => locator.locator('.product-star').evaluate(node=>getComputedStyle(node).color)
+    assert.equal(await color(ai),'rgb(250, 96, 105)')
+    await ai.click()
+    await page.getByRole('link', {name:'Prefora Lab', exact:true}).click()
+    const lab = page.getByRole('button', {name:'Prefora Lab', exact:true})
+    await lab.waitFor()
+    assert.equal(await page.title(),'Prefora Lab')
+    assert.equal(await color(lab),'rgb(157, 221, 237)')
+    await page.reload({waitUntil:'domcontentloaded'})
+    await lab.click()
+    await page.getByRole('link', {name:'Prefora Job', exact:true}).click()
+    assert.equal(await color(job),'rgb(121, 231, 203)')
+    await page.getByRole('heading', {name:'Поиск вакансий с Prefora Job'}).waitFor()
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  })
+}
 
 test('applying a city while another page is pending starts a new search at page zero', async t => {
   const page = await browser.newPage({reducedMotion: 'reduce'})

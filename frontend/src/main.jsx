@@ -10,6 +10,7 @@ import Home from './Home'
 import Notifications, {useInbox} from './Notifications.jsx'
 import PersonalProfile from './PersonalProfile'
 import FilterDrawer from './FilterDrawer'
+import ProductSwitcher, {productNames} from './ProductSwitcher'
 import { activeFilterCount, filterParams, readFilters, saveFilters } from './filters'
 import './styles.css'
 
@@ -25,7 +26,7 @@ const mobileNav = [...nav, ['profile', 'Профиль', 'user']]
 
 function currentTab() {
   const hash = window.location.hash.slice(1)
-  return mobileNav.some(([id]) => id === hash) ? hash : 'home'
+  return Object.hasOwn(productNames, hash) || mobileNav.some(([id]) => id === hash) ? hash : 'home'
 }
 
 function stored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
@@ -52,6 +53,8 @@ function App() {
   const inbox = useInbox()
   const unread = inbox.items.filter(item => !item.read).length
   const [tab, setTab] = useState(currentTab)
+  const product = tab === 'ai' || tab === 'lab' ? tab : 'home'
+  useEffect(() => { document.title = `Prefora ${productNames[product]}` }, [product])
   const [filters, setFilters] = useState(readFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterCount = activeFilterCount(filters)
@@ -240,7 +243,8 @@ function App() {
   ].filter(Boolean).join(' ')
   const behind = outgoing ? upcoming.slice(0, 3) : upcoming.slice(1)
   const cardStyle = {transform: `translate3d(${motion.x}px, ${motion.y}px, 0) rotate(${Math.max(-12, Math.min(12, motion.x / 20))}deg)`}
-  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> Prefora Job</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
+  if (product !== 'home') return <div className="product-placeholder"><ProductSwitcher key={product} product={product}/></div>
+  return <div className="app"><div className="product-mobile"><ProductSwitcher product={product}/></div><aside><ProductSwitcher product={product}/><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
     {tab === 'home' && <Home onFeed={() => navigate('feed')} onProfile={() => navigate('profile')}/>}
     {tab === 'feed' && <section className="feed">
       <header className="feed-header">

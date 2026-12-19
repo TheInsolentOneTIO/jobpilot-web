@@ -1,0 +1,38 @@
+.product-switcher { position: relative; width: min(100%, 234px); color: #eef5ff; }
+.product-name { display: inline-flex; align-items: center; gap: .36em; white-space: nowrap; }
+.product-home { --product-accent: #79e7cb; }
+.product-ai { --product-accent: #fa6069; }
+.product-lab { --product-accent: #9ddded; }
+.product-star, .product-accent { color: var(--product-accent); }
+.product-star { display: inline-block; font-size: 1.16em; line-height: 1; }
+.product-switcher > .product-trigger {
+  display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between;
+  gap: 6px; padding: 8px; border: 0; border-radius: 10px; color: inherit; background: transparent;
+  font: 700 19px Unbounded, sans-serif; letter-spacing: -.7px;
+}
+.product-trigger svg { flex: none; width: 16px; height: 16px; }
+.product-options {
+  position: absolute; z-index: 4; inset: calc(100% + 4px) 0 auto; margin: 0; padding: 4px;
+  list-style: none; background: #152239; border: 1px solid #425775; border-radius: 10px;
+}
+.product-options a {
+  display: block; padding: 9px 8px; color: inherit; text-decoration: none; border-radius: 6px; font-weight: 700;
+}
+.product-options a:hover, .product-options a[aria-current], .product-trigger:hover { background: #273952; }
+.product-switcher :is(a, button):focus-visible { outline: 2px solid #eef5ff; outline-offset: 2px; }
+.app > .product-mobile { display: none; }
+.product-placeholder { min-height: 100vh; padding: 32px 18px; background: #152239; }
+@media (max-width: 720px) {
+  .app { --product-bar-height: 60px; flex-direction: column; }
+  .app > .product-mobile {
+    display: block; height: var(--product-bar-height); flex: none; padding: 8px 18px; background: #152239;
+  }
+  .app > .feed-main {
+    height: calc(100vh - var(--nav-height) - var(--product-bar-height));
+    height: calc(100dvh - var(--nav-height) - var(--product-bar-height));
+  }
+  .product-placeholder { padding: 8px 18px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .product-trigger .product-star { animation: loading-spin 17s linear infinite; }
+}
