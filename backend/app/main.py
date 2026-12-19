@@ -18,7 +18,7 @@ from .resume_ai import router as resume_router
 from .search_filters import AdditionalFilters, Education, Employment, Experience, Schedule, format_matches
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-app = FastAPI(title="JobPilot Web API")
+app = FastAPI(title="Prefora Job API")
 app.include_router(resume_router)
 TRUDVSEM_URL = "https://opendata.trudvsem.ru/api/v1/vacancies"
 TRUDVSEM_HOST = urlsplit(TRUDVSEM_URL).hostname or "unknown"

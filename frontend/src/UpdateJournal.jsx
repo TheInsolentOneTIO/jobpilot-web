@@ -33,7 +33,7 @@ export default function UpdateJournal() {
   return <section className="update-journal" aria-labelledby="updates-title">
     <h2 id="updates-title">Обновления</h2>
     {selected ? <>
-      <p className="update-intro">История изменений JobPilot. Даты записей с хешем взяты из Git.</p>
+      <p className="update-intro">История изменений Prefora Job. Даты записей с хешем взяты из Git.</p>
       <div className="update-browser">
         <ul className="update-list" aria-label="Список обновлений">
           {updates.map(update => <li key={update.id}>

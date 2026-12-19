@@ -21,7 +21,7 @@ export function checkUpdates(inbox, updates) {
   const previous = published.findIndex(note => known.has(note.id))
   const arrivals = previous < 0 ? published : published.slice(0, previous)
   for (const note of [...arrivals].reverse()) {
-    result = recordEvent(result, 'Вышло обновление JobPilot — ' + note.title, 'update-' + note.id)
+    result = recordEvent(result, 'Вышло обновление Prefora Job — ' + note.title, 'update-' + note.id)
   }
   for (const id of ids) known.add(id)
   return {...result, known: [...known]}

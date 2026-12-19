@@ -1,4 +1,4 @@
-# JobPilot Web
+# Prefora Job
 
 Учебный MVP: React/Vite frontend и FastAPI backend. Вакансии запрашиваются из открытого API «Работа России»; история, профиль и избранное хранятся в браузере (`localStorage`).
 
@@ -20,7 +20,7 @@ cd C:\path\to\jobpilot-web
 .\start.bat --check
 ```
 
-Остановите серверы, закрыв открытые окна `JobPilot API` и `JobPilot Frontend`.
+Остановите серверы, закрыв открытые окна `Prefora Job API` и `Prefora Job Frontend`.
 
 ## Проверка
 
@@ -74,10 +74,10 @@ cd C:\path\to\jobpilot-web
 
 4. Проверьте текст и подтвердите его отправку. «Отправить на анализ» вызывает серверный `POST /api/resume/analyze`. При успешном ответе проверьте факты и цитаты, измените значение и снимите галочку у одного поля. После применения перезагрузите страницу, проверьте профиль, панель фильтров и непрочитанные уведомления. При 429 подождите освобождения лимита. После проверки верните `JOBPILOT_AI_MODE=off` и перезапустите backend.
 
-Для отдельной проверки пути SpaceWeb → Z.ai выполните в PowerShell во время закрытого теста. Введите **тестовый токен JobPilot** в поле пароля. Команда выводит только три поля вымышленного примера.
+Для отдельной проверки пути SpaceWeb → Z.ai выполните в PowerShell во время закрытого теста. Введите **тестовый токен Prefora Job** в поле пароля. Команда выводит только три поля вымышленного примера.
 
 ```powershell
-$testOperator = Get-Credential -UserName tester -Message 'Введите тестовый токен JobPilot'
+$testOperator = Get-Credential -UserName tester -Message 'Введите тестовый токен Prefora Job'
 $sample = "Имя: Тестовый Пилот. Возраст: 27. Навыки: SQL.`nЖелаемая должность: аналитик"
 $result = Invoke-RestMethod -Method Post -TimeoutSec 50 `
   -Uri 'https://jobpilot-ilyarus.sl.swteh.ru/api/resume/analyze' `

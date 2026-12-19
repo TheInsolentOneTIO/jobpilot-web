@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import './home-profile.css'
 import ResumeAssistant from './ResumeAssistant'
+import ResearchPanel from './ResearchPanel'
 import {mergeSearch, profileFields as fields, searchFields} from './resumeFields'
 import {readFilters, savedFilterValue} from './filters'
 import './resume.css'
@@ -19,7 +20,7 @@ function readPersonalProfile() {
   ]))
 }
 
-export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify }) {
+export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify, history }) {
   const [draft, setDraft] = useState(readPersonalProfile)
   const [notice, setNotice] = useState('')
   const timer = useRef()
@@ -102,6 +103,7 @@ export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify 
           <span role="status">{notice}</span>
         </div>
       </form>
+      <ResearchPanel history={history}/>
       <button type="button" className="clear-history" onClick={onClear}>Очистить историю и избранное</button>
     </section>
   )

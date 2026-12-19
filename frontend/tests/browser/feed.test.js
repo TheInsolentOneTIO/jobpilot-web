@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {after, before, test} from 'node:test'
 import {chromium} from 'playwright-core'
+import {readFile} from 'node:fs/promises'
 import {createServer} from 'vite'
 
 let browser, server, origin
@@ -23,6 +24,57 @@ const similar = {...first, id: '2', url: 'https://example.org/2'}
 const second = {id: '3', title: 'Вторая вакансия', source: first.source, url: 'https://example.org/3'}
 const third = {...second, id: '4', title: 'Третья вакансия', url: 'https://example.org/4',
   work_conditions: {schedule: 'Гибкий график'}}
+
+test('mobile research opt-in, enriched decision, revisions, independent JSONL and erase',async t=>{
+  const page=await browser.newPage({viewport:{width:375,height:667},hasTouch:true,reducedMotion:'reduce'})
+  t.after(()=>page.close())
+  const job={...first,work_conditions:{}}
+  await page.route('**/api/vacancies?**',r=>r.fulfill({json:{items:[job,job,second],source_total:3,has_more:false}}))
+  await page.route('**/api/vacancies/123/1',r=>r.fulfill({json:{...job,work_conditions:{duty:'Проверка деталей',experience_years:0}}}))
+  await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
+  await page.locator('.card').waitFor()
+  await page.getByRole('button',{name:'Профиль',exact:true}).click()
+  const panel=page.locator('details').filter({has:page.getByText('Исследовательский режим',{exact:true})})
+  const open=()=>panel.locator('summary').click()
+  async function download(label){
+    const pending=page.waitForEvent('download')
+    await panel.getByRole('button',{name:label}).click()
+    const data=await readFile(await (await pending).path(),'utf8')
+    return data.trim()?data.trim().split('\n').map(line=>JSON.parse(line)):[]
+  }
+  await open()
+  assert.deepEqual(await download('Экспорт журнала JSONL'),[])
+  await panel.getByRole('checkbox').check()
+  await page.getByRole('button',{name:'Лента',exact:true}).click()
+  await page.getByRole('button',{name:'Подробнее о вакансии'}).click()
+  await page.getByText('Проверка деталей',{exact:true}).waitFor()
+  await touchSwipe(page,page.locator('.card'))
+  await page.getByRole('heading',{name:second.title}).waitFor()
+  await page.getByRole('button',{name:'В понравившиеся',exact:true}).click()
+  await page.getByRole('button',{name:'История',exact:true}).click()
+  await page.getByRole('button',{name:'В понравившиеся',exact:true}).click()
+  await page.getByRole('button',{name:'Понравившиеся',exact:true}).click()
+  await page.getByRole('button',{name:'Удалить из понравившихся: '+first.title}).click()
+  await page.getByRole('button',{name:'Профиль',exact:true}).click()
+  await page.reload({waitUntil:'domcontentloaded'})
+  await open()
+  await panel.getByText('Решений: 2 · Нравится: 1 · Пропущено: 1').waitFor()
+  const rows=await download('Экспорт журнала JSONL')
+  assert.deepEqual(rows.map(r=>r.type),['impression','details_open','skip','impression','like','restore','remove'])
+  assert.equal(new Set(rows.map(r=>r.event_id)).size,7)
+  assert.equal(new Set(rows.map(r=>r.participant_id)).size,1)
+  assert.equal(new Set(rows.filter(r=>r.vacancy_id===job.id).map(r=>r.impression_id)).size,1)
+  assert.deepEqual([rows[2].vacancy.duty,rows[2].vacancy.experience,rows[4].position],['Проверка деталей',0,2])
+  const history=await download('Экспорт истории JSONL')
+  assert.ok(history.length===2 && history.every(r=>r.origin==='legacy_history' && r.reaction==='liked'))
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await panel.getByRole('checkbox').uncheck()
+  page.once('dialog',d=>d.accept())
+  await panel.getByRole('button',{name:'Очистить исследовательские данные'}).click()
+  await panel.getByText('Решений: 0 · Нравится: 0 · Пропущено: 0').waitFor()
+  assert.deepEqual(await download('Экспорт журнала JSONL'),[])
+  assert.deepEqual(await download('Экспорт истории JSONL'),history)
+})
 
 async function touchSwipe(page, card) {
   const session = await page.context().newCDPSession(page)
@@ -255,6 +307,8 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     await page.goto(origin, {waitUntil: 'domcontentloaded'})
     await page.getByRole('heading', {name: 'Обновления'}).waitFor()
     await page.getByRole('heading', {name: 'Планы развития'}).waitFor()
+    assert.equal(await page.title(), 'Prefora Job')
+    await page.getByRole('heading', {name:'Поиск вакансий с Prefora Job'}).waitFor()
     assert.equal(calls.length, 0)
     const nav = page.locator(width < 720 ? '.mobile' : 'aside')
     assert.deepEqual(await nav.getByRole('button').allTextContents(),

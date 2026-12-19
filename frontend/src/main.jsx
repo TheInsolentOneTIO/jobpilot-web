@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {appendEvent, impression} from './research'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { claimDecision, collapseConsecutive, isViewed, migrateViewed, swipeDecision, uniqueUnseen } from './vacancyIdentity'
@@ -73,8 +74,9 @@ function App() {
   const [jobs, setJobs] = useState([]), [index, setIndex] = useState(0), [status, setStatus] = useState('idle'), [loading, setLoading] = useState(false), [stats, setStats] = useState(createSearchProgress)
   const searchRun = useRef(null)
   const loadedTags = useRef(null)
-  const rememberDetails = useCallback((id, conditions) => {
-    loadedTags.current = {id, tags: historyTags(conditions)}
+  const activeImpression = useRef(null)
+  const rememberDetails = useCallback((id, conditions, merged) => {
+    loadedTags.current = {id, tags: historyTags(conditions), merged}
   }, [])
   const pointer = useRef(null); const decisionLocked = useRef(false); const exitTimer = useRef(null); const requestSequence = useRef(0); const requestController = useRef(null); const reloadAfterClear = useRef(false)
   const [outgoing, setOutgoing] = useState(null), [motion, setMotion] = useState({x: 0, y: 0, dragging: false, exiting: false})
@@ -88,6 +90,24 @@ function App() {
     return cards
   }, [jobs, seen])
   const current = upcoming[0]
+  function record(type,job,context) {
+    if (!context && type !== 'restore' && type !== 'remove') return
+    const extra = loadedTags.current?.id === job.id ? loadedTags.current.merged : undefined
+    void appendEvent(type,job,context,extra).catch(()=>inbox.notify('Не удалось записать исследовательское событие'))
+  }
+  useLayoutEffect(()=>{
+    function observe() {
+      const run=searchRun.current
+      if (!current || tab !== 'feed' || outgoing || !run || filtersOpen || document.hidden) return
+      if (activeImpression.current?.vacancy_id === current.id) return
+      const ctx=impression(current,run.params,run.depth,index+1)
+      activeImpression.current=ctx
+      if (ctx) record('impression',current,ctx)
+    }
+    observe()
+    document.addEventListener('visibilitychange',observe)
+    return ()=>document.removeEventListener('visibilitychange',observe)
+  },[current,tab,outgoing,index,filtersOpen])
   useEffect(() => localStorage.setItem(LIKED_KEY, JSON.stringify(liked)), [liked]); useEffect(() => localStorage.setItem(SEEN_KEY, JSON.stringify(seen)), [seen]); useEffect(() => localStorage.setItem(HISTORY_KEY, JSON.stringify(history)), [history])
   useEffect(() => () => clearTimeout(exitTimer.current), [])
   useEffect(() => { if (!outgoing) decisionLocked.current = false }, [index, outgoing])
@@ -95,6 +115,7 @@ function App() {
   function load() {
     if (requestController.current) return
     loadedTags.current = null
+    activeImpression.current = null
     searchRun.current = null
     setStats(createSearchProgress())
     setIndex(0)
@@ -135,11 +156,13 @@ function App() {
       }
     }
   }
-  useEffect(() => { if (tab !== 'feed') return; load(); return () => { requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
+  useEffect(() => { if (tab !== 'feed') return; load(); return () => { searchRun.current = null; activeImpression.current = null; requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
   useEffect(() => { if (reloadAfterClear.current) { reloadAfterClear.current = false; if (tab === 'feed') load() } }, [liked, seen, history])
   function decide(like) {
     if (!current) return
     const reaction = like ? 'liked' : 'skipped'
+    record(like?'like':'skip',current,activeImpression.current)
+    activeImpression.current=null
     if (like) setLiked((all) => likedIds.has(current.id) ? all : [...all, current])
     const viewed = [...seenRef.current]
     localStorage.setItem(SEEN_KEY, JSON.stringify(viewed))
@@ -149,7 +172,7 @@ function App() {
     setHistory((entries) => [entry, ...entries.filter((item) => item.job.id !== current.id)])
     setIndex((i) => i + 1)
   }
-  function restoreToLiked(entry) { setLiked((all) => likedIds.has(entry.job.id) ? all : [...all, entry.job]); setHistory((entries) => entries.map((item) => item.job.id === entry.job.id ? {...item, reaction: 'liked'} : item)) }
+  function restoreToLiked(entry) { record('restore',entry.job); setLiked((all) => likedIds.has(entry.job.id) ? all : [...all, entry.job]); setHistory((entries) => entries.map((item) => item.job.id === entry.job.id ? {...item, reaction: 'liked'} : item)) }
   function clearHistoryAndFavorites() {
     if (!window.confirm('Очистить историю и избранное? Профиль и фильтры сохранятся.')) return
     requestSequence.current += 1
@@ -217,7 +240,7 @@ function App() {
   ].filter(Boolean).join(' ')
   const behind = outgoing ? upcoming.slice(0, 3) : upcoming.slice(1)
   const cardStyle = {transform: `translate3d(${motion.x}px, ${motion.y}px, 0) rotate(${Math.max(-12, Math.min(12, motion.x / 20))}deg)`}
-  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> JobPilot</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
+  return <div className="app"><aside><strong><i aria-hidden="true">✦</i> Prefora Job</strong><p>Найдите работу, которая вам подходит.</p><Nav items={nav} tab={tab} setTab={navigate} count={liked.length} unread={unread}/><button className={tab === 'profile' ? 'profile-nav active' : 'profile-nav'} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="user"/><span>Профиль</span></button></aside><main className={tab === 'feed' ? 'feed-main' : undefined}>
     {tab === 'home' && <Home onFeed={() => navigate('feed')} onProfile={() => navigate('profile')}/>}
     {tab === 'feed' && <section className="feed">
       <header className="feed-header">
@@ -264,10 +287,11 @@ function App() {
         <button disabled={Boolean(outgoing)} onClick={() => animateDecision(false)}><ArrowLeft aria-hidden="true"/>Пропустить</button>
         <button disabled={Boolean(outgoing)} onClick={() => animateDecision(true)}>В понравившиеся<ArrowRight aria-hidden="true"/></button>
       </div>}
-      {displayedJob && <VacancyDetails key={displayedJob.id} job={displayedJob} apiUrl={API_URL} onLoaded={rememberDetails}/>}
+      {displayedJob && <VacancyDetails key={displayedJob.id} job={displayedJob} apiUrl={API_URL} onLoaded={rememberDetails}
+        onOpen={job=>{if(activeImpression.current?.vacancy_id===job.id) record('details_open',job,activeImpression.current)}}/>}
       {filtersOpen && <FilterDrawer filters={filters} onApply={applyFilters} onClose={() => setFiltersOpen(false)}/>}
     </section>}
-    {tab === 'liked' && <section><header><div><em>Ваша подборка</em><h1>Понравившиеся</h1></div></header>{!liked.length ? <Empty icon="heart" title="Здесь появятся ваши находки" text="Ставьте лайк вакансиям в ленте, чтобы вернуться к ним позже."/> : <div className="liked">{liked.map((job) => <article key={job.id}><a className="liked-link" href={job.url} target="_blank" rel="noopener noreferrer"><h2>{job.title}</h2><p>{job.company || 'Компания не указана'} · {job.city || 'Город не указан'}</p><b>{salary(job)}</b></a><button className="remove-liked" type="button" aria-label={`Удалить из понравившихся: ${job.title}`} onClick={() => { setLiked((all) => all.filter((item) => item.id !== job.id)); setSelected((all) => all.filter((id) => id !== job.id)) }}><Icon name="x"/></button></article>)}</div>}</section>}
+    {tab === 'liked' && <section><header><div><em>Ваша подборка</em><h1>Понравившиеся</h1></div></header>{!liked.length ? <Empty icon="heart" title="Здесь появятся ваши находки" text="Ставьте лайк вакансиям в ленте, чтобы вернуться к ним позже."/> : <div className="liked">{liked.map((job) => <article key={job.id}><a className="liked-link" href={job.url} target="_blank" rel="noopener noreferrer"><h2>{job.title}</h2><p>{job.company || 'Компания не указана'} · {job.city || 'Город не указан'}</p><b>{salary(job)}</b></a><button className="remove-liked" type="button" aria-label={`Удалить из понравившихся: ${job.title}`} onClick={() => { record('remove',job); setLiked((all) => all.filter((item) => item.id !== job.id)); setSelected((all) => all.filter((id) => id !== job.id)) }}><Icon name="x"/></button></article>)}</div>}</section>}
     {tab === 'history' && <section><header><div><h1>История</h1><p className="history-intro">Здесь можно вернуться к просмотренным вакансиям.</p></div></header>
       {!history.length ? <Empty icon="history" title="История пока пуста" text="Просмотренные вакансии и ваши реакции появятся здесь."/> :
         <div className="history">{history.map(entry => {
@@ -286,7 +310,7 @@ function App() {
     </section>}
     {tab === 'notifications' && <Notifications inbox={inbox}/>}
     {tab === 'responses' && <section><header><div><em>Контроль процесса</em><h1>Отклики</h1></div></header><Empty icon="send" title="Откликов пока нет" text="Выберите вакансии в понравившихся — здесь появится история ваших откликов."/></section>}
-    {tab === 'profile' && <PersonalProfile onClear={clearHistoryAndFavorites} apiUrl={API_URL} applyFilters={applyFilters} notify={inbox.notify}/>}
+    {tab === 'profile' && <PersonalProfile history={history} onClear={clearHistoryAndFavorites} apiUrl={API_URL} applyFilters={applyFilters} notify={inbox.notify}/>}
   </main><nav className="mobile" aria-label="Основная навигация"><Nav items={mobileNav} tab={tab} setTab={navigate} count={liked.length} unread={unread} mobile/></nav></div>
 }
 function Nav({ items, tab, setTab, count, unread, mobile }) {

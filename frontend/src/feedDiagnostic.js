@@ -14,7 +14,7 @@ export async function logFeedDecision(job, index) {
       hash(job.id), hash(job.source), hash(job.url), hash(normalizedUrl(job.url)),
       hash(JSON.stringify([job.title, job.company, job.city, job.salary_from, job.salary_to, job.currency, job.source]))
     ])
-    console.info('[JobPilot feed diagnostic]', {index, idHash, sourceHash, urlHash, normalizedUrlHash, visibleHash})
+    console.info('[Prefora Job feed diagnostic]', {index, idHash, sourceHash, urlHash, normalizedUrlHash, visibleHash})
   } catch {
     // Diagnostics must never affect decisions or the feed.
   }

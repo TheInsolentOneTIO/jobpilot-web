@@ -48,7 +48,7 @@ function addresses(job) {
   return [...(Array.isArray(job.work_addresses) ? job.work_addresses : []), job.work_address].map(plainText)
 }
 
-export default memo(function VacancyDetails({job, apiUrl, onLoaded}) {
+export default memo(function VacancyDetails({job, apiUrl, onLoaded, onOpen}) {
   const [open, setOpen] = useState(false)
   const [extra, setExtra] = useState(null), [status, setStatus] = useState('idle')
   const request = useRef(null)
@@ -62,6 +62,7 @@ export default memo(function VacancyDetails({job, apiUrl, onLoaded}) {
 
   async function toggle() {
     setOpen(!open)
+    if (!open) onOpen(job)
     if (open || extra || request.current || !url || !['trudvsem.ru', 'www.trudvsem.ru'].includes(url.hostname)) return
     // Salary, city or schedule alone are a shortlist entry. Source prose is already usable.
     if ([conditions.duty, conditions.description, conditions.requirements, conditions.qualification,
@@ -77,10 +78,14 @@ export default memo(function VacancyDetails({job, apiUrl, onLoaded}) {
       if (!controller.signal.aborted) {
         setExtra(item)
         setStatus('ready')
+        const merged = {...conditions}
+        for (const [key,value] of Object.entries(item.work_conditions || {})) {
+          if (typeof merged[key] !== 'number' && !plainText(merged[key])) merged[key] = value
+        }
         onLoaded(job.id, {
           schedule: item.work_conditions?.schedule || conditions.schedule,
           employment: item.work_conditions?.employment || conditions.employment,
-        })
+        }, merged)
       }
     } catch {
       if (!controller.signal.aborted) setStatus('error')

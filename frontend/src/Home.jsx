@@ -7,8 +7,8 @@ export default function Home({ onFeed, onProfile }) {
   return (
     <section className="jp-home" aria-labelledby="home-title">
       <div className="home-lead">
-        <h1 id="home-title">Поиск вакансий с JobPilot</h1>
-        <p>JobPilot собирает ленту объявлений из «Работы России». Выберите город и условия работы, затем просматривайте вакансии по одной.</p>
+        <h1 id="home-title">Поиск вакансий с Prefora Job</h1>
+        <p>Выбирайте вакансии из «Работы России» по городу и условиям работы. Если хотите помочь разработать Prefora AI, включите исследовательский режим в профиле. Он сохраняет ваши оценки в браузере, а вы решаете, передавать ли их для исследования.</p>
         <button type="button" onClick={onFeed}>Перейти к ленте <ArrowRight aria-hidden="true" /></button>
       </div>
 
@@ -30,8 +30,8 @@ export default function Home({ onFeed, onProfile }) {
       <div className="home-notes">
         <h2>Планы развития</h2>
         <ul>
-          <li>Уведомления, когда появляются вакансии по выбранным условиям.</li>
-          <li>Возможность отметить вакансии, на которые вы уже откликнулись.</li>
+          <li>Prefora AI — рекомендательная нейросеть, которую мы планируем обучить на оценках вакансий, чтобы персонализировать ленту.</li>
+          <li>Prefora Lab — запланированная настольная среда для обучения и тестирования Prefora AI.</li>
         </ul>
       </div>
     </section>

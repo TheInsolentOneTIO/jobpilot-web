@@ -32,7 +32,7 @@ call npm.cmd --version || exit /b 1
 
 if defined CHECK_ONLY (
   echo [OK] Python, Node.js and npm.cmd are available.
-  echo Run start.bat without arguments to install dependencies and start JobPilot.
+  echo Run start.bat without arguments to install dependencies and start Prefora Job.
   exit /b 0
 )
 
@@ -56,15 +56,15 @@ call npm.cmd install || (popd & exit /b 1)
 popd
 
 echo [INFO] Starting FastAPI and Vite in separate windows...
-start "JobPilot API" cmd /k "cd /d ""%ROOT%backend"" && ""%VENV_PY%"" -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
-start "JobPilot Frontend" cmd /k "cd /d ""%ROOT%frontend"" && call npm.cmd run dev -- --host 127.0.0.1 --strictPort"
+start "Prefora Job API" cmd /k "cd /d ""%ROOT%backend"" && ""%VENV_PY%"" -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+start "Prefora Job Frontend" cmd /k "cd /d ""%ROOT%frontend"" && call npm.cmd run dev -- --host 127.0.0.1 --strictPort"
 
 call :wait_url "%API_URL%" "FastAPI"
 if errorlevel 1 exit /b 1
 call :wait_url "%APP_URL%" "Vite"
 if errorlevel 1 exit /b 1
 
-echo [OK] JobPilot is ready: %APP_URL%
+echo [OK] Prefora Job is ready: %APP_URL%
 if not defined BROWSER_OPENED (
   set "BROWSER_OPENED=1"
   start "" "%APP_URL%"

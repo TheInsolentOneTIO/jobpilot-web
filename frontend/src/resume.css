@@ -33,3 +33,7 @@
   .inbox li { flex-wrap: wrap; }
 }
 @media (max-width: 720px) { .resume-assistant { padding: 14px; } .resume-assistant textarea, .resume-assistant select { font-size: 16px; } }
+.research-panel { margin: 16px 0; padding: 16px; border: 1px solid #dce5eb; border-radius: 12px; background: white; }
+.research-panel summary { cursor: pointer; font-weight: 650; }
+.research-panel p { margin: 10px 0; }
+.research-panel button { padding: .5rem .75rem; border: 1px solid #dce5eb; border-radius: 8px; background: white; color: inherit; }
