@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {updates} from './UpdateJournal'
-import {checkUpdates, markRead, notificationKey, readInbox, recordEvent} from './notifications.js'
+import {checkUpdates, markRead, notificationCategory, notificationKey, readInbox, recordEvent} from './notifications.js'
 
 export function useInbox() {
   const [inbox, setInbox] = useState(readInbox)
@@ -23,21 +23,28 @@ export function useInbox() {
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [])
-  return {items: inbox.items, notify: text => change(saved => recordEvent(saved, text)),
-    read: id => change(saved => markRead(saved, id)), clear: () => change(saved => ({...saved, items: []}))}
+  return {items: inbox.items, notify: (text, category) => change(saved => recordEvent(saved, text, undefined, category)),
+    readAll: () => change(saved => markRead(saved))}
 }
 
 export default function Notifications({inbox}) {
   return <section className="inbox"><h1>Уведомления</h1>
-    {inbox.items.length ? <>
-      <div className="inbox-tools">
-        {inbox.items.some(item => !item.read) && <button onClick={() => inbox.read()}>Прочитать все</button>}
-        <button onClick={inbox.clear}>Очистить</button>
-      </div>
-      <ul>{inbox.items.map(item => <li key={item.id}>
-        <div><strong>{!item.read && <span className="unread-dot" aria-label="Непрочитано" role="img"/>}{item.text.replace(/^Вышло обновление JobPilot — /, 'Вышло обновление Prefora Job — ')}</strong><small>{new Date(item.time).toLocaleString('ru-RU')}</small></div>
-        {!item.read && <button onClick={() => inbox.read(item.id)}>Отметить прочитанным</button>}
-      </li>)}</ul>
-    </> : <div className="empty"><h2>Уведомлений пока нет</h2><p>Здесь появятся события профиля и новые записи журнала.</p></div>}
+    {inbox.items.some(item => !item.read) && <div className="inbox-tools">
+      <button onClick={inbox.readAll}>Прочитать все</button>
+    </div>}
+    {['app','work'].map(category => {
+      const items = inbox.items.filter(item => notificationCategory(item) === category)
+      const title = category === 'app' ? 'Приложение' : 'Работа'
+      return <section key={category} className="inbox-group" aria-label={title}>
+        <h2>{title}</h2>
+        {items.length ? <ul>{items.map(item => <li key={item.id}>
+          <strong>{!item.read && <span className="unread-dot" aria-label="Непрочитано" role="img"/>}
+            {item.text.replace(/^Вышло обновление JobPilot — /, 'Вышло обновление Prefora Job — ')}</strong>
+          <small>{new Date(item.time).toLocaleString('ru-RU')}</small>
+        </li>)}</ul> : <p>{category === 'app'
+          ? 'Здесь появятся обновления приложения и изменения профиля.'
+          : 'Здесь появятся изменения фильтров и новые вакансии при обновлении ленты.'}</p>}
+      </section>
+    })}
   </section>
 }

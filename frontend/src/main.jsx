@@ -71,7 +71,10 @@ function App() {
   function navigate(id) { window.location.hash = id }
   function applyFilters(next) {
     const saved = saveFilters(next)
-    if (JSON.stringify(saved) !== JSON.stringify(filters)) setFilters(saved)
+    if (JSON.stringify(saved) !== JSON.stringify(filters)) {
+      setFilters(saved)
+      if (tab === 'feed') inbox.notify('Фильтры поиска изменены', 'work')
+    }
     setFiltersOpen(false)
   }
   const [liked, setLiked] = useState(() => stored(LIKED_KEY, [])), [seen, setSeen] = useState(() => stored(SEEN_KEY, [])), [history, setHistory] = useState(() => stored(HISTORY_KEY, [])), [selected, setSelected] = useState([])
@@ -79,6 +82,7 @@ function App() {
   const [slow, setSlow] = useState(false)
   const [snapshot, setSnapshot] = useState(null)
   const searchRun = useRef(null)
+  const previousResults = useRef(null)
   const loadedTags = useRef(null)
   const activeImpression = useRef(null)
   const rememberDetails = useCallback((id, conditions, merged) => {
@@ -96,6 +100,9 @@ function App() {
     return cards
   }, [jobs, seen])
   const current = upcoming[0]
+  useLayoutEffect(() => {
+    if (tab === 'feed' && !outgoing && index > 0) window.scrollTo(0, 0)
+  }, [tab, outgoing, index])
   function record(type,job,context) {
     if (!context && type !== 'restore' && type !== 'remove') return
     const extra = loadedTags.current?.id === job.id ? loadedTags.current.merged : undefined
@@ -120,6 +127,7 @@ function App() {
   useEffect(() => { if (tab !== 'feed' && pointer.current) { pointer.current = null; setMotion({x: 0, y: 0, dragging: false, exiting: false}) } }, [tab])
   function load() {
     if (requestController.current) return
+    clearTimeout(searchRun.current?.retryTimer)
     loadedTags.current = null
     activeImpression.current = null
     searchRun.current = null
@@ -182,6 +190,7 @@ function App() {
   async function resumeSearch() {
     const run = searchRun.current
     if (!run || requestController.current) return
+    clearTimeout(run.retryTimer)
     const controller = new AbortController()
     requestController.current = controller
     const requestId = ++requestSequence.current
@@ -217,9 +226,33 @@ function App() {
           setStats({...progress})
           publishCards(run, sameSource)
           void saveFeedPage(run.pageKey, progress.nextPage-1, page, progress.done).catch(()=>{})
+          if (page.data_origin === 'cache') run.usedCache = true
+          if (progress.done && !run.usedCache) {
+            // Compare complete searches in this tab only. A first result is our baseline.
+            const ids = new Set(progress.items.map(job => job.id))
+            const previous = previousResults.current
+            const mode = page.snapshot?.mode ?? 'api'
+            if (previous?.key === run.key && previous.mode === mode &&
+                progress.items.some(job => !previous.ids.has(job.id) && !isViewed(seenRef.current, job))) {
+              inbox.notify('В ленте появились новые вакансии по вашим фильтрам', 'work')
+            }
+            previousResults.current = {key:run.key, mode, ids}
+          }
         },
       })
-      if (requestId === requestSequence.current && result.failedPage !== null) setStatus('source-error')
+      if (requestId === requestSequence.current && result.failedPage !== null) {
+        if (result.failedPage === 0 && result.status === 503) {
+          // A cold server may still be recovering its snapshot. Keep manual retry available.
+          const delay = [7000, 20000][run.retries ?? 0]
+          if (delay) {
+            run.retries = (run.retries ?? 0) + 1
+            setStatus('retrying')
+            run.retryTimer = setTimeout(() => {
+              if (searchRun.current === run) void resumeSearch()
+            }, delay)
+          } else setStatus('unavailable')
+        } else setStatus('source-error')
+      }
     } catch {
       if (!controller.signal.aborted && requestId === requestSequence.current) setStatus('source-error')
     } finally {
@@ -231,7 +264,7 @@ function App() {
       }
     }
   }
-  useEffect(() => { if (tab !== 'feed') return; load(); return () => { searchRun.current?.hintController?.abort(); searchRun.current = null; activeImpression.current = null; requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
+  useEffect(() => { if (tab !== 'feed') return; load(); return () => { clearTimeout(searchRun.current?.retryTimer); searchRun.current?.hintController?.abort(); searchRun.current = null; activeImpression.current = null; requestSequence.current += 1; requestController.current?.abort(); requestController.current = null; setLoading(false) } }, [tab, filters])
   useEffect(() => { if (reloadAfterClear.current) { reloadAfterClear.current = false; if (tab === 'feed') load() } }, [liked, seen, history])
   function decide(like) {
     if (!current) return
@@ -277,7 +310,7 @@ function App() {
     }, 300)
   }
   function pointerDown(event) {
-    if (decisionLocked.current || !event.isPrimary || event.button !== 0 || event.target.closest('a, button, input, select, textarea, summary, details')) return
+    if (decisionLocked.current || !event.isPrimary || event.button !== 0 || event.target.closest('a, button, input, select, textarea, summary, details, .vacancy-details')) return
     pointer.current = {id: event.pointerId, jobId: current?.id, x: event.clientX, y: event.clientY, dragging: false}
     event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -332,8 +365,10 @@ function App() {
         {snapshot && <p className="feed-cache-note">Локальная база · {snapshot.regions.join(', ')} · {snapshot.updated_at ? 'Данные на ' + new Date(snapshot.updated_at).toLocaleDateString('ru-RU') : 'Дата выгрузки неизвестна'}</p>}
         {status === 'disabled' && <div className="state"><b>API отключён</b><span>Чтобы загрузить вакансии, включите источник «Работа России» в фильтрах.</span></div>}
         {loading && !displayedJob && <div className="state loading-state" role="status"><span className="loading-star" aria-hidden="true">✦</span><span>{slow ? 'Источник вакансий отвечает дольше обычного' : 'Ищем актуальные вакансии…'}</span></div>}
-        {status === 'source-error' && <div className="source-error feed-load-error">
-          <span role="status">{stats.checkedTotal > 0 ? `Часть вакансий не загрузилась. Проверено: ${stats.checkedTotal} из ${filters.searchDepth}.` : 'Не удалось загрузить вакансии.'}</span>
+        {['source-error','retrying','unavailable'].includes(status) && <div className="source-error feed-load-error">
+          <span role="status">{status === 'retrying' ? 'Сервер вакансий временно недоступен. Повторим загрузку автоматически.'
+            : status === 'unavailable' ? 'Сервер вакансий недоступен. Попробуйте позже.'
+            : stats.checkedTotal > 0 ? `Часть вакансий не загрузилась. Проверено: ${stats.checkedTotal} из ${filters.searchDepth}.` : 'Не удалось загрузить вакансии.'}</span>
           <button type="button" onClick={resumeSearch}>Повторить загрузку</button>
         </div>}
         {displayedJob && <div className="card-stack">
@@ -355,6 +390,8 @@ function App() {
               <summary>Похожие объявления</summary>
               {[...(displayedJob.members || []).slice(1), ...(displayedJob.alternatives || []).flatMap((item) => item.members?.length ? item.members : [item])].map((item, i) => item.url && <a key={`${item.source}-${item.id}-${i}`} href={item.url} target="_blank" rel="noreferrer">Объявление {i + 2} ↗</a>)}
             </details>}
+            <VacancyDetails job={displayedJob} apiUrl={API_URL} onLoaded={rememberDetails}
+              onOpen={job=>{if(activeImpression.current?.vacancy_id===job.id) record('details_open',job,activeImpression.current)}}/>
           </article>
         </div>}
         {loading && displayedJob && <p className="feed-loading-more" role="status">{slow ? 'Источник вакансий отвечает дольше обычного' : 'Загружаем ещё вакансии…'}</p>}
@@ -367,8 +404,6 @@ function App() {
         <button disabled={Boolean(outgoing)} onClick={() => animateDecision(false)}><ArrowLeft aria-hidden="true"/>Пропустить</button>
         <button disabled={Boolean(outgoing)} onClick={() => animateDecision(true)}>В понравившиеся<ArrowRight aria-hidden="true"/></button>
       </div>}
-      {displayedJob && <VacancyDetails key={displayedJob.id} job={displayedJob} apiUrl={API_URL} onLoaded={rememberDetails}
-        onOpen={job=>{if(activeImpression.current?.vacancy_id===job.id) record('details_open',job,activeImpression.current)}}/>}
       {filtersOpen && <FilterDrawer filters={filters} onApply={applyFilters} onClose={() => setFiltersOpen(false)}/>}
     </section>}
     {tab === 'liked' && <section><header><div><em>Ваша подборка</em><h1>Понравившиеся</h1></div></header>{!liked.length ? <Empty icon="heart" title="Здесь появятся ваши находки" text="Ставьте лайк вакансиям в ленте, чтобы вернуться к ним позже."/> : <div className="liked">{liked.map((job) => <article key={job.id}><a className="liked-link" href={job.url} target="_blank" rel="noopener noreferrer"><h2>{job.title}</h2><p>{job.company || 'Компания не указана'} · {job.city || 'Город не указан'}</p><b>{salary(job)}</b></a><button className="remove-liked" type="button" aria-label={`Удалить из понравившихся: ${job.title}`} onClick={() => { record('remove',job); setLiked((all) => all.filter((item) => item.id !== job.id)); setSelected((all) => all.filter((id) => id !== job.id)) }}><Icon name="x"/></button></article>)}</div>}</section>}

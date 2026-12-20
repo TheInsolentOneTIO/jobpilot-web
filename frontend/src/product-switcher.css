@@ -27,10 +27,6 @@
   .app > .product-mobile {
     display: block; height: var(--product-bar-height); flex: none; padding: 8px 18px; background: #152239;
   }
-  .app > .feed-main {
-    height: calc(100vh - var(--nav-height) - var(--product-bar-height));
-    height: calc(100dvh - var(--nav-height) - var(--product-bar-height));
-  }
   .product-placeholder { padding: 8px 18px; }
 }
 @media (prefers-reduced-motion: no-preference) {

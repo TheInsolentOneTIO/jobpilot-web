@@ -8,9 +8,15 @@ export function readInbox(storage = localStorage) {
   return {items: [], known: null}
 }
 
-export function recordEvent(inbox, text, id = crypto.getRandomValues(new Uint32Array(4)).join('-')) {
-  const item = {id, text, time: new Date().toISOString(), read: false}
+export function recordEvent(inbox, text, id = crypto.getRandomValues(new Uint32Array(4)).join('-'), category = 'app') {
+  const item = {id, text, category, time: new Date().toISOString(), read: false}
   return {...inbox, items: [item, ...inbox.items].slice(0, 100)}
+}
+
+export function notificationCategory(item) {
+  if (item.category) return item.category
+  // Older inboxes stored recommendation events as plain text.
+  return item.text === 'Рекомендованные фильтры применены' ? 'work' : 'app'
 }
 
 export function checkUpdates(inbox, updates) {

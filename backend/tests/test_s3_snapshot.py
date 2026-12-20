@@ -113,6 +113,26 @@ class S3SnapshotTests(unittest.TestCase):
             self.assertEqual(client.get("/api/health").status_code,200)
             self.assertEqual(client.post("/api/internal/source-diagnostic").status_code,404)
 
+    def test_cold_start_recovers_from_transient_s3_error_without_restart(self):
+        self.stub.add_client_error("head_object", service_error_code="ServiceUnavailable", http_status_code=503)
+        self.remote(self.database("recovered"), '"recovered"')
+        recovered = Event()
+        original = SnapshotStore.refresh
+
+        def refresh(store):
+            ok = original(store)
+            if ok:
+                recovered.set()
+            return ok
+
+        with patch.object(SnapshotStore, "refresh", refresh), TestClient(app) as client:
+            self.assertEqual(client.get("/api/vacancies").status_code, 503)
+            self.assertTrue(recovered.wait(10))
+            page = client.get("/api/vacancies").json()
+            self.assertEqual(page["data_origin"], "sqlite")
+            self.assertEqual(page["items"][0]["title"], "recovered")
+        self.stub.assert_no_pending_responses()
+
     def test_worker_checks_in_background_and_stops(self):
         async def exercise():
             stop = asyncio.Event()

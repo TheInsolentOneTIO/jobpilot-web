@@ -25,13 +25,12 @@
 .resume-row { display: grid; gap: 4px; }
 .resume-row small, .inbox small { color: #506176; }
 .inbox ul { padding: 0; list-style: none; display: grid; gap: 8px; }
-.inbox-tools, .inbox .empty { margin-top: 16px; }
-.inbox li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inbox-tools { margin-top: 16px; }
+.inbox-group { margin-top: 24px; overflow-wrap: anywhere; }
+.inbox-group h2 { font-size: 21px; }
+.inbox-group p { margin: 12px 0 0; color: #506176; font-size: 14px; }
 .inbox small { display: block; margin-top: 4px; }
 .unread-dot { display: inline-block; width: 7px; height: 7px; margin-inline-end: 7px; border-radius: 50%; background: #168366; vertical-align: middle; }
-@media (max-width: 480px) {
-  .inbox li { flex-wrap: wrap; }
-}
 @media (max-width: 720px) { .resume-assistant { padding: 14px; } .resume-assistant textarea, .resume-assistant select { font-size: 16px; } }
 .research-panel { margin: 16px 0; padding: 16px; border: 1px solid #dce5eb; border-radius: 12px; background: white; }
 .research-panel summary { cursor: pointer; font-weight: 650; }

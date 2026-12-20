@@ -38,7 +38,8 @@ async def lifespan(app: FastAPI):
         delay = 0
         if not store.ready:
             ok = await asyncio.to_thread(store.refresh)
-            delay = store.interval if ok else 60
+            # One early recovery attempt on a cold start, then normal backoff.
+            delay = store.interval if ok else 5
         stop = asyncio.Event()
         task = asyncio.create_task(store.monitor(stop, delay))
         try:

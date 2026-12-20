@@ -9,7 +9,11 @@ export async function fetchSourceJson(url, signal, fetcher = fetch) {
   const timer = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS)
   try {
     const response = await fetcher(url, {signal: controller.signal})
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status}`)
+      error.status = response.status
+      throw error
+    }
     return await response.json()
   } catch (error) {
     // Reading a timed-out body can throw AbortError; keep it distinct from navigation.

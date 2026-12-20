@@ -28,7 +28,7 @@ export async function searchPages(apiUrl, params, depth, signal, fetcher = fetch
       data = await fetchSourceJson(`${apiUrl}/api/vacancies?${query}`, signal, fetcher)
     } catch (error) {
       if (signal?.aborted || error.name === 'AbortError') throw error
-      return {failedPage: progress.nextPage}
+      return {failedPage: progress.nextPage, status: error.status}
     }
     signal?.throwIfAborted()
     if (data?.source_errors?.length || !Array.isArray(data?.items)) {

@@ -69,7 +69,7 @@ export default function PersonalProfile({ onClear, apiUrl, applyFilters, notify,
     }
     setDraft(current => ({...current, ...profile}))
     if (changedProfile.length) notify('Профиль обновлён')
-    if (changedSearch.length) notify('Рекомендованные фильтры применены')
+    if (changedSearch.length) notify('Рекомендованные фильтры применены', 'work')
     return true
   }
 

@@ -25,6 +25,63 @@ const second = {id: '3', title: 'Вторая вакансия', source: first.s
 const third = {...second, id: '4', title: 'Третья вакансия', url: 'https://example.org/4',
   work_conditions: {schedule: 'Гибкий график'}}
 
+test('a phone with no cache recovers after 503 and stops retrying on success or navigation', async t => {
+  const page = await browser.newPage({viewport:{width:375,height:667},isMobile:true,hasTouch:true})
+  t.after(()=>page.close())
+  await page.clock.install()
+  let calls = 0
+  const snapshot = {mode:'sqlite',regions:['Москва'],updated_at:null}
+  await page.route('**/api/vacancy-source',r=>r.fulfill({status:503}))
+  await page.route('**/api/vacancies?**',r=>++calls === 2
+    ? r.fulfill({json:{items:[first],has_more:false,snapshot,data_origin:'sqlite'}})
+    : r.fulfill({status:503}))
+  await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
+  await page.getByText(/Повторим загрузку автоматически/).waitFor()
+  assert.equal(await page.locator('.card').count(),0)
+  await page.clock.fastForward(7001)
+  await page.getByRole('heading',{name:first.title}).waitFor()
+  await page.clock.fastForward(30000)
+  assert.equal(calls,2)
+  await page.getByRole('button',{name:'Обновить'}).click()
+  await page.getByText(/Повторим загрузку автоматически/).waitFor()
+  await page.getByRole('button',{name:'Главная',exact:true}).click()
+  await page.getByRole('heading',{name:'Обновления'}).waitFor()
+  await page.clock.fastForward(30000)
+  assert.equal(calls,3)
+})
+
+test('work inbox compares successful refreshes with identical filters and ignores the initial load', async t => {
+  const page = await browser.newPage({viewport:{width:375,height:667}})
+  t.after(()=>page.close())
+  let items = [first]
+  await page.route('**/api/vacancy-source',r=>r.fulfill({json:{mode:'api'}}))
+  await page.route('**/api/vacancies?**',r=>r.fulfill({json:{items,has_more:false}}))
+  await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
+  await page.locator('.card').waitFor()
+  const ready = () => page.locator('.feed-refresh:enabled').waitFor()
+  await ready()
+  const messages = () => page.evaluate(()=>JSON.parse(localStorage.getItem('jobpilot.notifications')).items)
+  assert.equal((await messages()).length,0)
+  items = [first,second]
+  for (let n=0;n<2;n++) {
+    const response = page.waitForResponse('**/api/vacancies?**')
+    await page.locator('.feed-refresh').click()
+    await response
+    await ready()
+  }
+  assert.equal((await messages()).length,1)
+  await page.locator('.feed-filters').click()
+  await page.getByLabel('Город',{exact:true}).fill('Москва')
+  items = [third]
+  await page.getByRole('button',{name:'Применить',exact:true}).click()
+  await page.getByRole('heading',{name:third.title}).waitFor()
+  await page.getByRole('button',{name:'Уведомления',exact:true}).click()
+  const work = page.getByRole('region',{name:'Работа',exact:true})
+  await work.getByText('Фильтры поиска изменены').waitFor()
+  assert.match(await work.innerText(),/новые вакансии/)
+  assert.equal(await work.locator('li').count(),2)
+})
+
 test('a SQLite snapshot keeps its date and cannot restore cards from the API cache', async t => {
   const page = await browser.newPage()
   t.after(()=>page.close())
@@ -217,20 +274,27 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     assert.deepEqual(await page.locator('.card-back').allTextContents(), ['', '', ''])
     assert.equal(await page.getByText(second.title).count(), 0)
     assert.equal((await page.locator('.card-salary').innerText()).replace(/\s/g, ''), '37500₽')
-    const initialY = (await skip.boundingBox()).y
+    const card = page.locator('.card')
+    const cardHeight = (await card.boundingBox()).height
+    const pageTop = element => element.evaluate(el => el.getBoundingClientRect().top + scrollY)
+    const initialY = await pageTop(skip)
+    assert.ok(await toggle.evaluate(el => el.closest('article.card') !== null))
+    assert.ok(await card.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth))
     await toggle.click()
     const details = page.getByRole('region', {name: 'Подробности вакансии'})
     assert.equal(await details.locator(':scope > :first-child').getAttribute('href'), first.url)
     assert.match(await details.innerText(), /улица Тестовая/)
     assert.match(await details.innerText(), /Первая строка\s+Вторая строка/)
     assert.match(await details.innerText(), /Без опыта/)
-    assert.equal(await details.evaluate(el => el.scrollHeight > el.clientHeight), true)
-    assert.equal((await skip.boundingBox()).y, initialY)
-    const box = await details.boundingBox()
-    assert.ok(box.y >= initialY + (await skip.boundingBox()).height)
-    if (mobile) assert.ok(box.y + box.height <= (await page.locator('.mobile').boundingBox()).y + 1)
+    assert.ok(await details.evaluate(el => el.scrollHeight <= el.clientHeight))
+    assert.ok((await card.boundingBox()).height > cardHeight)
+    assert.ok(await pageTop(skip) > initialY)
+    assert.equal(await pageTop(skip),await pageTop(like))
+    assert.ok(await pageTop(details) + (await details.boundingBox()).height <= await pageTop(skip))
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     await toggle.click()
     assert.equal(await details.count(), 0)
+    assert.equal(await pageTop(skip),initialY)
     await toggle.click()
     if (mobile) await touchSwipe(page, page.locator('.card'))
     else {
@@ -246,7 +310,7 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     await toggle.click()
     assert.equal(await details.locator('a').getAttribute('href'), second.url)
     assert.match(await details.innerText(), /Дополнительных сведений в ответе нет/)
-    assert.equal((await skip.boundingBox()).y, initialY)
+    assert.ok(await pageTop(details) < await pageTop(skip))
     await skip.click()
     await page.getByRole('heading', {name: third.title}).waitFor()
     assert.equal(await page.locator('.card-back').count(), 0)

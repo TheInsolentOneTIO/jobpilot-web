@@ -32,7 +32,9 @@ def validate(path, size):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise SnapshotError("integrity_check")
-        table = db.execute("SELECT type FROM pragma_table_list WHERE schema='main' AND name='vacancies'").fetchone()
+        # pragma_table_list is unavailable on older server SQLite builds.
+        # A real table has a root page, unlike a view or virtual table.
+        table = db.execute("SELECT type FROM main.sqlite_master WHERE name='vacancies' AND rootpage > 0").fetchone()
         columns = {row[1] for row in db.execute("PRAGMA table_info(vacancies)")}
         if table != ("table",) or not REQUIRED <= columns:
             raise SnapshotError("schema_mismatch")
@@ -108,7 +110,7 @@ class SnapshotStore:
     def refresh(self):
         started = time.monotonic()
         path = None
-        stage = "head"
+        stage = "storage"
         try:
             with self.writer() as catalog, closing(self.client()) as s3:
                 current = catalog.execute("SELECT filename,version FROM current").fetchone()
@@ -119,6 +121,7 @@ class SnapshotStore:
                         except PermissionError:
                             pass  # A reader on Windows still owns its handle.
                 args = {"Bucket": self.bucket, "Key": self.key}
+                stage = "head"
                 head = s3.head_object(**args)
                 size, etag = head["ContentLength"], head["ETag"]
                 if not 100 <= size <= 4 * 1024**3:
@@ -163,8 +166,11 @@ class SnapshotStore:
             # SDK messages can contain signed request details. Only log a category and status.
             status = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
             reason = str(exc) if isinstance(exc, SnapshotError) else type(exc).__name__
-            log.warning("snapshot event=refresh_failed stage=%s reason=%s http_status=%s ready=%s duration_ms=%d",
-                        stage, reason, status, self.ready, (time.monotonic()-started)*1000)
+            log.warning("snapshot event=refresh_failed stage=%s reason=%s http_status=%s ready=%s "
+                        "sqlite=%s sqlite_error=%s errno=%s duration_ms=%d",
+                        stage, reason, status, self.ready, sqlite3.sqlite_version,
+                        getattr(exc, "sqlite_errorname", None), getattr(exc, "errno", None),
+                        (time.monotonic()-started)*1000)
             return False
         finally:
             if path is not None:
