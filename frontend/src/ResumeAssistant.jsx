@@ -67,14 +67,14 @@ export default function ResumeAssistant({apiUrl, onApply, notify}) {
     <p>Закрытая проверка с вымышленными резюме. Z.ai предложит данные профиля и фильтры. Вы решаете, что сохранить.</p>
     <fieldset disabled={busy}>
       <label>Код доступа к тесту<input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}/></label>
+      <label>Текст резюме<textarea rows={5} maxLength={limit} value={text} placeholder="Вставьте вымышленное резюме или извлеките текст из файла"
+        onChange={e => {setText(e.target.value); setFile(null); setRows(null); setStatus('')}}/></label>
       <div className="resume-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); choose(e.dataTransfer.files[0]) }}>
         <button type="button" onClick={() => picker.current.click()}>Выбрать файл</button>
         <span>{file ? file.name : 'или перетащите PDF, DOCX, TXT до 2 МБ'}</span>
         <input hidden ref={picker} type="file" accept=".pdf,.docx,.txt" onChange={e => { choose(e.target.files[0]); e.target.value='' }}/>
         {file && <button type="button" onClick={() => {setFile(null); setStatus('')}}>Убрать файл</button>}
       </div>
-      <label>Текст резюме<textarea rows={5} maxLength={limit} value={text} placeholder="Вставьте вымышленное резюме или извлеките текст из файла"
-        onChange={e => {setText(e.target.value); setFile(null); setRows(null); setStatus('')}}/></label>
       <label className="resume-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>
         Использую вымышленное резюме и разрешаю отправить проверенный текст в Z.ai.</label>
       {file ? <button disabled={!token || !consent} onClick={() => request('extract')}>Извлечь текст</button>

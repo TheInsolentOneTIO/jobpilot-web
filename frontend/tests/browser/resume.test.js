@@ -41,6 +41,9 @@ for (const [width,height,scope] of [[375,667,'profile'],[390,844,'filters'],[144
     await page.getByRole('button',{name:'Открыть профиль'}).click()
     const smart = page.locator('.resume-assistant')
     await smart.locator('summary').click()
+    const area = await smart.getByLabel('Текст резюме').boundingBox()
+    const picker = await smart.getByRole('button',{name:'Выбрать файл'}).boundingBox()
+    assert.ok(picker.y >= area.y + area.height)
     await smart.getByLabel('Код доступа к тесту').fill('fictional-operator-password')
     await smart.locator('.resume-drop').evaluate((el,fixture)=>{
       const dt = new DataTransfer()

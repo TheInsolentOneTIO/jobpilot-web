@@ -91,8 +91,10 @@ export function legacyRows(history) {
     reaction:row.reaction,impression_id:null,position:null,filters:null,data_origin:row.job.data_origin ?? null,vacancy:snapshot(row.job)}))
 }
 export function downloadRows(name,rows) {
+  const timestamp = new Date().toISOString().slice(0,19).replaceAll(':','-') + 'Z'
+  const suffix = crypto.randomUUID().slice(-12)
   const url = URL.createObjectURL(new Blob(rows.map(row=>JSON.stringify(row)+'\n'),{type:'application/x-ndjson;charset=utf-8'}))
   const link = document.createElement('a')
-  link.href=url; link.download=name+'.jsonl'; link.click()
+  link.href=url; link.download=`${name}-${timestamp}-${suffix}.jsonl`; link.click()
   setTimeout(()=>URL.revokeObjectURL(url),1000)
 }

@@ -121,10 +121,18 @@ test('mobile research opt-in, enriched decision, revisions, independent JSONL an
   await page.getByRole('button',{name:'Профиль',exact:true}).click()
   const panel=page.locator('details').filter({has:page.getByText('Исследовательский режим',{exact:true})})
   const open=()=>panel.locator('summary').click()
+  const exportIds=new Set()
   async function download(label){
     const pending=page.waitForEvent('download')
     await panel.getByRole('button',{name:label}).click()
-    const data=await readFile(await (await pending).path(),'utf8')
+    const file=await pending
+    const name=file.suggestedFilename()
+    const match=/^prefora-job-(events|history)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-([a-f0-9]{12})\.jsonl$/.exec(name)
+    assert.ok(match,name)
+    assert.equal(match[1],label==='Экспорт журнала JSONL'?'events':'history')
+    assert.ok(!exportIds.has(match[2]))
+    exportIds.add(match[2])
+    const data=await readFile(await file.path(),'utf8')
     return data.trim()?data.trim().split('\n').map(line=>JSON.parse(line)):[]
   }
   await open()
