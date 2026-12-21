@@ -286,6 +286,9 @@ def to_item(vacancy: dict[str, Any]) -> dict[str, Any]:
     ))
     # Keep the original six fields intact: saved group identities depend on them.
     conditions = {key: vacancy.get(key) for key in ("duty", "requirements", "schedule", "employment", "experience", "education")}
+    shift = vacancy.get("shift")
+    if isinstance(shift, list):
+        conditions["shift"] = [label.strip() for label in shift if isinstance(label, str) and label.strip()]
     requirement = vacancy.get("requirement")
     requirement = requirement if isinstance(requirement, dict) else {}
     term = vacancy.get("term")

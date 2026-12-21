@@ -1,3 +1,5 @@
+import {shiftLabels, workFormat} from './workFacts.js'
+
 // Research storage belongs to this browser origin. No network client is used here.
 const settingsKey = 'jobpilot.research'
 let database
@@ -29,15 +31,14 @@ function clean(value) {
     .replace(/\s+/g,' ').trim() || null
 }
 export function snapshot(job, conditions = job.work_conditions || {}) {
-  const formatValues = [conditions.schedule,conditions.employment].map(v=>String(v || '').trim().toLowerCase().replaceAll('ё','е'))
-  const formats = {'Удалённо':['удаленная','удаленная работа','дистанционная работа','дистанционная (удаленная) работа','дистанционная (удаленная работа)'],
-    'Офис':['офис','в офисе','работа в офисе'],'Гибрид':['гибрид','гибридный формат','гибридная работа']}
-  const format = Object.keys(formats).find(key=>formats[key].some(value=>formatValues.includes(value)))
-  return Object.fromEntries(Object.entries({title:job.title,company:job.company,salary_from:job.salary_from,
+  const format = workFormat(conditions.schedule, conditions.employment)
+  const features = Object.fromEntries(Object.entries({title:job.title,company:job.company,salary_from:job.salary_from,
     salary_to:job.salary_to,currency:job.currency,city:job.city,duty:conditions.duty,description:conditions.description,
     requirements:conditions.requirements,qualification:conditions.qualification,experience:conditions.experience_years ?? conditions.experience,
     education:conditions.required_education ?? conditions.education,schedule:conditions.schedule,
     employment:conditions.employment,work_format:format,source:job.source}).map(([key,value])=>[key,clean(value)]))
+  features.shift = Array.isArray(conditions.shift) ? shiftLabels(conditions.shift).map(clean).filter(Boolean) : null
+  return features
 }
 export function impression(job,params,depth,position) {
   const {participant,enabled} = settings()

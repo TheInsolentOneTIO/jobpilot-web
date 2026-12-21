@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {appendEvent, impression} from './research'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Building2, MapPin, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { claimDecision, collapseConsecutive, isViewed, migrateViewed, swipeDecision, uniqueUnseen, vacancyKeys } from './vacancyIdentity'
 import {cachedCards, feedCacheKey, readFeedCache, saveFeedPage, sourceCacheKey} from './feedCache'
 import { createSearchProgress, searchPages } from './searchPages'
@@ -268,15 +268,18 @@ function App() {
   useEffect(() => { if (reloadAfterClear.current) { reloadAfterClear.current = false; if (tab === 'feed') load() } }, [liked, seen, history])
   function decide(like) {
     if (!current) return
+    const details = loadedTags.current?.id === current.id ? loadedTags.current : null
+    const shift = details?.merged.shift
+    const saved = shift?.length ? {...current, work_conditions: {...current.work_conditions, shift}} : current
     const reaction = like ? 'liked' : 'skipped'
     record(like?'like':'skip',current,activeImpression.current)
     activeImpression.current=null
-    if (like) setLiked((all) => likedIds.has(current.id) ? all : [...all, current])
+    if (like) setLiked((all) => likedIds.has(current.id) ? all : [...all, saved])
     const viewed = [...seenRef.current]
     localStorage.setItem(SEEN_KEY, JSON.stringify(viewed))
     setSeen(viewed)
-    const tags = loadedTags.current?.id === current.id ? loadedTags.current.tags : historyTags(current.work_conditions)
-    const entry = {job: current, reaction, tags, viewedAt: Date.now()}
+    const tags = details?.tags ?? historyTags(current.work_conditions)
+    const entry = {job: saved, reaction, tags, viewedAt: Date.now()}
     setHistory((entries) => [entry, ...entries.filter((item) => item.job.id !== current.id)])
     setIndex((i) => i + 1)
   }
@@ -376,16 +379,18 @@ function App() {
             style={{'--depth': outgoing ? i : i + 1, zIndex: -i - 1}}/>)}
           <article key={displayedJob.id} className={`card${motion.dragging ? ' dragging' : ''}${motion.exiting ? ' exiting' : ''}`} style={cardStyle} aria-labelledby="vacancy-title" tabIndex={0}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}>
+            {(displayedJob.source || displayedJob.data_updated_at) && <div className="card-context">
+              {displayedJob.source && <span>{displayedJob.source}</span>}
+              {displayedJob.data_updated_at && <p className="feed-cache-note">
+                {displayedJob.data_origin === 'cache' ? 'Из кеша · ' : ''}Обновлено {new Date(displayedJob.data_updated_at).toLocaleString('ru-RU')}
+              </p>}
+            </div>}
             <h2 id="vacancy-title">{displayedJob.title}</h2>
-            {displayedJob.data_updated_at && <p className="feed-cache-note">
-              {displayedJob.data_origin === 'cache' ? 'Из кеша · ' : ''}Обновлено {new Date(displayedJob.data_updated_at).toLocaleString('ru-RU')}
-            </p>}
             <p className={displayedJob.salary_from || displayedJob.salary_to ? 'card-salary' : 'card-salary unspecified'}>{salary(displayedJob)}</p>
-            <dl className="card-facts">
-              <div><dt>Работодатель</dt><dd>{displayedJob.company || 'Компания не указана'}</dd></div>
-              <div><dt>Город</dt><dd>{displayedJob.city || 'Город не указан'}</dd></div>
-              {filters.format !== 'any' && <div><dt>Формат по фильтру</dt><dd>{filters.format}</dd></div>}
-            </dl>
+            <div className="card-location">
+              <span><Building2 aria-hidden="true"/>{displayedJob.company || 'Компания не указана'}</span>
+              <span><MapPin aria-hidden="true"/>{displayedJob.city || 'Город не указан'}</span>
+            </div>
             {(displayedJob.members?.length > 1 || displayedJob.alternatives?.length > 0) && <details className="group-links">
               <summary>Похожие объявления</summary>
               {[...(displayedJob.members || []).slice(1), ...(displayedJob.alternatives || []).flatMap((item) => item.members?.length ? item.members : [item])].map((item, i) => item.url && <a key={`${item.source}-${item.id}-${i}`} href={item.url} target="_blank" rel="noreferrer">Объявление {i + 2} ↗</a>)}

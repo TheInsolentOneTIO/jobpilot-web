@@ -36,6 +36,8 @@ class S3SnapshotTests(unittest.TestCase):
             db.execute("CREATE TABLE vacancies (" + ",".join(sorted(columns)) + ")")
             db.execute("INSERT INTO vacancies(id,title,region,url) VALUES(?,?,?,?)",
                        ("trudvsem-one", title, "77", "https://trudvsem.ru/vacancy/card/company/one"))
+            if "shift" in columns:
+                db.execute("UPDATE vacancies SET shift=?", ('["Только дневная смена"]',))
         db.close()
         return path.read_bytes()
 
@@ -56,7 +58,7 @@ class S3SnapshotTests(unittest.TestCase):
                 self.remote(first, '"one"', unchanged=True)
                 self.assertTrue(store.refresh())
                 self.assertEqual(client.get("/api/vacancies").json()["items"][0]["title"],"first")
-                self.remote(self.database("second"), '"two"')
+                self.remote(self.database("second", REQUIRED | {"shift"}), '"two"')
                 self.assertTrue(store.refresh())
                 self.assertEqual(old.execute("SELECT title FROM vacancies").fetchone()[0],"first")
                 info = client.get("/api/vacancy-source").json()
@@ -65,6 +67,7 @@ class S3SnapshotTests(unittest.TestCase):
                 for _ in range(2):
                     item = client.get("/api/vacancies").json()["items"][0]
                     self.assertEqual(item["title"],"second")
+                    self.assertEqual(item["work_conditions"]["shift"], ["Только дневная смена"])
                     self.assertEqual(client.get("/api/vacancies/company/one").json(),item)
         self.stub.assert_no_pending_responses()
 

@@ -61,6 +61,22 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(self.page(employment="full",city="Химки")["matched_total"],1)
         self.assertEqual(self.page(skills="Rust")["items"],[])
 
+    def test_shift_is_optional_and_distinct_from_schedule(self):
+        self.assertNotIn("shift", self.page()["items"][0]["work_conditions"])
+        shifts = ["Только дневная смена", "По графику сменности"]
+        db = sqlite3.connect(self.path)
+        with db:
+            db.execute("ALTER TABLE vacancies ADD COLUMN shift TEXT")
+            db.executemany("UPDATE vacancies SET shift=? WHERE id=?", [
+                (json.dumps(shifts), "trudvsem-0"), ("[]", "trudvsem-1"), ("invalid", "trudvsem-2")])
+        db.close()
+        first, second, third = self.page()["items"]
+        self.assertEqual(first, self.client.get("/api/vacancies/co/0").json())
+        self.assertEqual(first["work_conditions"]["shift"], shifts)
+        self.assertEqual(first["work_conditions"]["schedule"], "Полный рабочий день")
+        self.assertEqual(second["work_conditions"]["shift"], [])
+        self.assertNotIn("shift", third["work_conditions"])
+
     def test_snapshot_metadata_and_missing_database(self):
         self.assertIsNone(self.page()["updated_at"])
         self.path.with_name("measurements.json").write_text(json.dumps({"download":{"last_modified_utc":"2026-12-18T14:31:01Z"}}))

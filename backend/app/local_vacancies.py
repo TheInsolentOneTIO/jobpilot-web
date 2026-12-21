@@ -52,13 +52,21 @@ def raw(row):
     def lines(*keys):
         return "\n".join(dict.fromkeys(row[k] for k in keys if row[k])) or None
 
+    # The original local and S3 snapshots predate this optional JSON column.
+    shift = None
+    if "shift" in row.keys() and isinstance(row["shift"], str):
+        try:
+            shift = json.loads(row["shift"])
+        except (ValueError, RecursionError):
+            pass
+
     return {
         "id": row["id"].removeprefix("trudvsem-"), "job-name": row["title"],
         "company": {"name": row["company"]}, "vac_url": row["url"],
         "region": {"name": row["region_name"], "region_code": row["source_region_code"]},
         "addresses": {"address": [{"location": row["address"]}] if row["address"] else []},
         "salary_min": row["salary_from"], "salary_max": row["salary_to"], "currency": row["currency"],
-        "employment": row["employment"], "schedule": row["schedule"],
+        "employment": row["employment"], "schedule": row["schedule"], "shift": shift,
         "requirement": {"experience": row["experience"], "education": row["education"]},
         "duty": row["duty"], "description": row["description"],
         "requirements": lines("requirements", "position_requirements", "additional_requirements"),

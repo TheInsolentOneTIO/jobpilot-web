@@ -1,3 +1,5 @@
+import {shiftLabels} from './workFacts.js'
+
 export function normalizedUrl(value) {
   if (!value) return null
   try {
@@ -40,6 +42,8 @@ function groupKey(job) {
   if (!fields.every((field) => conditions[field] == null || typeof conditions[field] === 'string')) return null
   const details = fields.map((field) => clean(conditions[field]))
   if (!details[0] || !details[1] || !details[2]) return null
+  // Preserve existing stored group keys for postings without shift labels.
+  details.push(...shiftLabels(conditions.shift).map(clean))
   return `group:${JSON.stringify([...values, job.salary_from || null, job.salary_to || null, ...details])}`
 }
 
@@ -89,7 +93,10 @@ export function collapseConsecutive(jobs) {
   const signature = (job) => {
     const title = clean(job.title), company = clean(job.company)
     if (!title || !company) return null
-    return JSON.stringify([title, company, clean(job.city), job.salary_from || null, job.salary_to || null, clean(job.currency), clean(job.source)])
+    const c = job.work_conditions || {}
+    return JSON.stringify([title, company, clean(job.city), job.salary_from || null, job.salary_to || null,
+      clean(job.currency), clean(job.source), clean(c.schedule), clean(c.employment),
+      c.experience_years ?? clean(c.experience), ...shiftLabels(c.shift).map(clean)])
   }
   const result = []
   let last = null

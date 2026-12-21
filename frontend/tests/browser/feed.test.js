@@ -115,7 +115,8 @@ test('mobile research opt-in, enriched decision, revisions, independent JSONL an
   t.after(()=>page.close())
   const job={...first,work_conditions:{}}
   await page.route('**/api/vacancies?**',r=>r.fulfill({json:{items:[job,job,second],source_total:3,has_more:false}}))
-  await page.route('**/api/vacancies/123/1',r=>r.fulfill({json:{...job,work_conditions:{duty:'Проверка деталей',experience_years:0}}}))
+  const shift = ['Только дневная смена', 'По графику сменности']
+  await page.route('**/api/vacancies/123/1',r=>r.fulfill({json:{...job,work_conditions:{duty:'Проверка деталей',experience_years:0,shift}}}))
   await page.goto(origin+'#feed',{waitUntil:'domcontentloaded'})
   await page.locator('.card').waitFor()
   await page.getByRole('button',{name:'Профиль',exact:true}).click()
@@ -141,6 +142,7 @@ test('mobile research opt-in, enriched decision, revisions, independent JSONL an
   await page.getByRole('button',{name:'Лента',exact:true}).click()
   await page.getByRole('button',{name:'Подробнее о вакансии'}).click()
   await page.getByText('Проверка деталей',{exact:true}).waitFor()
+  assert.match(await page.locator('.card-facts').innerText(), /Только дневная смена\s+По графику сменности/)
   await touchSwipe(page,page.locator('.card'))
   await page.getByRole('heading',{name:second.title}).waitFor()
   await page.getByRole('button',{name:'В понравившиеся',exact:true}).click()
@@ -158,7 +160,11 @@ test('mobile research opt-in, enriched decision, revisions, independent JSONL an
   assert.equal(new Set(rows.map(r=>r.participant_id)).size,1)
   assert.equal(new Set(rows.filter(r=>r.vacancy_id===job.id).map(r=>r.impression_id)).size,1)
   assert.deepEqual([rows[2].vacancy.duty,rows[2].vacancy.experience,rows[4].position],['Проверка деталей',0,2])
+  assert.equal(rows[0].vacancy.shift,null)
+  assert.deepEqual(rows[2].vacancy.shift,shift)
+  assert.deepEqual(rows.find(r=>r.type==='restore').vacancy.shift,shift)
   const history=await download('Экспорт истории JSONL')
+  assert.deepEqual(history.find(r=>r.vacancy_id===job.id).vacancy.shift,shift)
   assert.ok(history.length===2 && history.every(r=>r.origin==='legacy_history' && r.reaction==='liked'))
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await panel.getByRole('checkbox').uncheck()
@@ -269,7 +275,9 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
     t.after(() => context.close())
     const page = await context.newPage()
     let requests = 0
-    const extraCard = {...second, id: '5', title: 'Ещё одна вакансия', url: 'https://example.org/5'}
+    const extraCard = {...second, id: '5', title: 'Ещё одна вакансия', url: 'https://example.org/5',
+      work_conditions: {schedule: 'Сменная работа', shift: ['По графику сменности', 'Только дневная смена'],
+        employment: 'Полная занятость', experience_years: 2}}
     await page.route('**/api/vacancies?**', route => {
       requests++
       return route.fulfill({json: {items: [first, similar, extraCard, second, third], source_total: 5, matched_total: 5, has_more:false}})
@@ -310,10 +318,17 @@ for (const [width, height] of [[375, 667], [390, 844], [1440, 900]]) {
       assert.equal(await page.locator('.card.exiting').count(), 1)
     }
     await page.getByRole('heading', {name: extraCard.title}).waitFor()
+    const facts = page.locator('.card-facts')
+    assert.deepEqual(await facts.locator('dd').allTextContents(),
+      ['Сменная работа','Не указан','Полная занятость','2 года','По графику сменности\nТолько дневная смена'])
+    assert.ok(await card.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth))
+    assert.doesNotMatch(await card.innerText(), /5\/2|2\/2/)
     assert.equal(await page.locator('.card-back').count(), 2)
     await skip.click()
     await page.getByRole('heading', {name: second.title}).waitFor()
     assert.equal(await page.locator('.card-back').count(), 1)
+    assert.equal(await facts.locator('dd.unspecified').count(),4)
+    assert.equal(await facts.getByText('Смена',{exact:true}).count(),0)
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
     await toggle.click()
     assert.equal(await details.locator('a').getAttribute('href'), second.url)
@@ -343,7 +358,7 @@ test('loads missing details once on demand and keeps the original accessible on 
   t.after(() => context.close())
   const page = await context.newPage()
   const brief = {...second, id: 'trudvsem-3', url: 'https://trudvsem.ru/vacancy/card/123/3',
-    work_conditions: {experience_years: 0, education: 'Высшее'}}
+    work_conditions: {experience_years: 0, education: 'Высшее', employment: 'Дистанционная работа'}}
   const last = {...third, id: 'trudvsem-4', url: 'https://trudvsem.ru/vacancy/card/123/4', work_addresses: ['Адрес из списка']}
   await page.route('**/api/vacancies?**', r => r.fulfill({json: {items: [brief, last], source_total: 2, matched_total: 2, has_more:false}}))
   let calls = 0
@@ -358,6 +373,8 @@ test('loads missing details once on demand and keeps the original accessible on 
   const toggle = page.getByRole('button', {name: 'Подробнее о вакансии'})
   await toggle.waitFor()
   assert.equal(calls, 0)
+  assert.deepEqual(await page.locator('.card-facts dd').allTextContents(),
+    ['Не указан','Удалённо','Не указана','Без опыта'])
   await toggle.click()
   const details = page.getByRole('region', {name: 'Подробности вакансии'})
   await details.getByText('Должностные обязанности', {exact: true}).waitFor()
@@ -376,7 +393,7 @@ test('loads missing details once on demand and keeps the original accessible on 
   assert.match(await details.innerText(), /Гибкий график/)
   assert.match(await details.innerText(), /Адрес из списка/)
   await page.getByRole('button', {name: 'История', exact: true}).click()
-  assert.equal(await page.locator('.history-tags li').innerText(), 'По сменам')
+  assert.deepEqual(await page.locator('.history-tags li').allTextContents(), ['По сменам', 'Дистанционная работа'])
   assert.equal(calls, 2)
 })
 

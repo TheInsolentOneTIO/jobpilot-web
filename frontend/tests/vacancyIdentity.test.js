@@ -79,6 +79,13 @@ test('different addresses, conditions or missing details are never grouped', () 
   const otherSchedule = {...common, id: '3', url: 'https://example.org/3', work_conditions: {...common.work_conditions, schedule: 'Ночной'}}
   const unknown = {...common, id: '4', url: 'https://example.org/4', work_address: null}
   assert.equal(uniqueUnseen([common, otherAddress, otherSchedule, unknown], new Set(), []).length, 4)
+  const daytime = {...common, id:'5', url:'https://example.org/5',
+    work_conditions:{...common.work_conditions,shift:['Только дневная смена']}}
+  const variable = {...common, id:'6', url:'https://example.org/6',
+    work_conditions:{...common.work_conditions,shift:['По графику сменности']}}
+  const cards = uniqueUnseen([common, daytime, variable], new Set(), [])
+  assert.equal(cards.length, 3)
+  assert.equal(collapseConsecutive(cards).length, 3)
 })
 
 test('folds a run of twenty visually identical postings across pages without deciding the alternatives', async () => {

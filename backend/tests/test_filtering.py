@@ -74,6 +74,7 @@ class ProfileFilteringTests(unittest.TestCase):
 
     def test_full_vacancy_by_id_returns_duties_and_all_workplaces(self):
         item = vacancy(duty="<ul><li>Вести закупки</li></ul>")
+        item["shift"] = ["По графику сменности", "Только дневная смена"]
         item["addresses"]["address"].append({"location": "г Москва, улица Другая, 2"})
         def handler(request):
             self.assertEqual(str(request.url), "https://opendata.trudvsem.ru/api/v1/vacancies/vacancy/123/1")
@@ -85,6 +86,7 @@ class ProfileFilteringTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         details = response.json()
         self.assertEqual(details["work_conditions"]["duty"], item["duty"])
+        self.assertEqual(details["work_conditions"]["shift"], item["shift"])
         self.assertIsNone(details["work_address"])
         self.assertEqual(details["work_addresses"], [a["location"] for a in item["addresses"]["address"]])
 
